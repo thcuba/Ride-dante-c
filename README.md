@@ -2,8 +2,6 @@
 
 Web interface and Node.js/Linux backend inspired by **Dante Controller**, designed to configure and diagnose **Dante** audio networks (ARC `UDP 4440`, ConMon `UDP 8700`, Avahi/mDNS `UDP 5353`). The repository also hosts an independent, standalone **AES67 Virtual Soundcard** module (`packages/virtual-soundcard/`, port `3001`) that interoperates with the controller over real UDP (`ARC` / `ConMon`) when its bridge is enabled.
 
-> **No demo mode:** the application starts empty and operates exclusively on real UDP sockets, XML presets, or devices that are explicitly discovered or added.
-
 ---
 
 ## Key Features
