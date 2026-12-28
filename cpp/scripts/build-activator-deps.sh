@@ -207,6 +207,12 @@ module_field() {
   die "modulo sconosciuto: $id"
 }
 
+# Upstream CMakeLists of jansson 2.13.1 / jsoncpp 1.9.5 declare a
+# cmake_minimum_required() below 3.5, which CMake >= 4 rejects outright.
+# Pinning the policy floor to 3.5 keeps the pinned sources untouched and lets
+# both CMake 3.x (flag ignored) and CMake 4.x configure them.
+CMAKE_POLICY_FLOOR=3.5
+
 cmake_build() {
   local src="$1" bld="$2"
   shift 2
@@ -217,6 +223,7 @@ cmake_build() {
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DCMAKE_INSTALL_INCLUDEDIR=include \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DCMAKE_POLICY_VERSION_MINIMUM="$CMAKE_POLICY_FLOOR" \
     "$@"
   [ -f "$bld/CMakeCache.txt" ] || die "configurazione CMake fallita per $src"
   cmake --build "$bld" --parallel "$JOBS"
