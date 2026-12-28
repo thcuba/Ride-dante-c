@@ -157,6 +157,82 @@ void send_all(sock_t fd, const char* data, size_t len) {
     }
 }
 
+std::string media_type_of(const std::string& content_type) {
+    size_t semi = content_type.find(';');
+    return to_lower(trim(semi == std::string::npos ? content_type : content_type.substr(0, semi)));
+}
+
+bool is_compressible_content_type(const std::string& content_type) {
+    const std::string mt = media_type_of(content_type);
+    if (mt.rfind("text/", 0) == 0) return true;
+    return mt == "application/json" || mt == "application/javascript" || mt == "application/xml" ||
+           mt == "application/x-javascript" || mt == "image/svg+xml";
+}
+
+// Returns the q-weight of a coding in an Accept-Encoding header, or -1 when not listed.
+double coding_quality(const std::string& accept_encoding, const std::string& coding) {
+    double explicit_q = -1.0;
+    double star_q = -1.0;
+    size_t pos = 0;
+    while (pos <= accept_encoding.size()) {
+        size_t comma = accept_encoding.find(',', pos);
+        if (comma == std::string::npos) comma = accept_encoding.size();
+        std::string item = accept_encoding.substr(pos, comma - pos);
+        pos = comma + 1;
+        size_t semi = item.find(';');
+        std::string name = to_lower(trim(semi == std::string::npos ? item : item.substr(0, semi)));
+        double q = 1.0;
+        if (semi != std::string::npos) {
+            std::string params = item.substr(semi + 1);
+            std::istringstream ps(params);
+            std::string param;
+            while (std::getline(ps, param, ';')) {
+                param = to_lower(trim(param));
+                if (param.rfind("q=", 0) == 0) {
+                    try {
+                        q = std::stod(param.substr(2));
+                    } catch (...) {
+                        q = 0.0;
+                    }
+                }
+            }
+        }
+        if (name == coding) explicit_q = q;
+        else if (name == "*") star_q = q;
+        if (comma == accept_encoding.size()) break;
+    }
+    if (explicit_q >= 0.0) return explicit_q;
+    return star_q;
+}
+
+constexpr size_t MIN_COMPRESS_BYTES = 256;
+
+// HTTP content negotiation backed by zlib 1.2.11 (gzip preferred, then deflate).
+Response compress_response_for(Response resp, const std::string& accept_encoding) {
+    if (resp.body.size() < MIN_COMPRESS_BYTES) return resp;
+    if (resp.status == 204 || resp.status == 205 || resp.status == 304) return resp;
+    if (!is_compressible_content_type(resp.content_type)) return resp;
+    if (resp.headers.count("Content-Encoding") || resp.headers.count("Vary")) return resp;
+    const double gzip_q = coding_quality(accept_encoding, "gzip");
+    const double deflate_q = coding_quality(accept_encoding, "deflate");
+    std::string encoding;
+    dante::activator::BinaryResult packed;
+    if (gzip_q > 0.0 && gzip_q >= deflate_q) {
+        packed = dante::activator::zlib_gzip_compress(std::vector<uint8_t>(resp.body.begin(), resp.body.end()));
+        encoding = "gzip";
+    } else if (deflate_q > 0.0) {
+        packed = dante::activator::zlib_deflate_compress(std::vector<uint8_t>(resp.body.begin(), resp.body.end()));
+        encoding = "deflate";
+    } else {
+        return resp;
+    }
+    if (!packed.ok || packed.data.empty() || packed.data.size() >= resp.body.size()) return resp;
+    resp.body.assign(packed.data.begin(), packed.data.end());
+    resp.headers["Content-Encoding"] = encoding;
+    resp.headers["Vary"] = "Accept-Encoding";
+    return resp;
+}
+
 void send_response(sock_t fd, const Response& resp, bool head_only) {
     std::ostringstream oss;
     oss << "HTTP/1.1 " << resp.status << " " << reason_phrase(resp.status) << "\r\n";
@@ -561,6 +637,10 @@ void HttpServer::handle_client(uintptr_t client_fd, const std::string& remote_ip
     }
 
     Response resp = dispatch(req);
+    const auto ae = req.headers.find("accept-encoding");
+    if (ae != req.headers.end()) {
+        resp = compress_response_for(std::move(resp), ae->second);
+    }
     send_response(fd, resp, method == "HEAD");
     close_sock(fd);
 }

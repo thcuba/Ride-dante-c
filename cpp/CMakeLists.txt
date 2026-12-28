@@ -5,9 +5,49 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(DANTE_WITH_ACTIVATOR_MODULES "Auto-detect and link official CLI Dante Activator open-source libraries" ON)
+# Official CLI Dante Activator (Linux x86_64) profile:
+# all 10 modules are built from the pinned upstream sources listed in
+# scripts/build-activator-deps.sh (SHA-256 verified) and linked statically.
+# There is no system-library auto-detection, dlopen or built-in fallback.
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    message(FATAL_ERROR "Il profilo CLI Dante Activator richiede Linux x86_64 (rilevato ${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}).")
+endif()
+
+option(DANTE_BUILD_DEPS "Build the 10 pinned activator dependencies from source during configure" ON)
+set(DANTE_DEPS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/.deps" CACHE PATH "Directory holding tarballs, work dirs and the install prefix")
+set(DANTE_DEPS_PREFIX "${DANTE_DEPS_DIR}/prefix" CACHE PATH "Install prefix of the pinned activator dependencies")
 
 find_package(Threads REQUIRED)
+find_program(BASH_PROGRAM bash REQUIRED)
+
+if(DANTE_BUILD_DEPS)
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" -E env
+                "DEPS_DIR=${DANTE_DEPS_DIR}"
+                "DEPS_PREFIX=${DANTE_DEPS_PREFIX}"
+                "${BASH_PROGRAM}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build-activator-deps.sh"
+        RESULT_VARIABLE DANTE_DEPS_RESULT
+    )
+    if(NOT DANTE_DEPS_RESULT EQUAL 0)
+        message(FATAL_ERROR "Build delle dipendenze pinned fallita (scripts/build-activator-deps.sh).")
+    endif()
+endif()
+
+set(DANTE_DEPS_LIBS
+    "${DANTE_DEPS_PREFIX}/lib/libcurl.a"
+    "${DANTE_DEPS_PREFIX}/lib/libssl.a"
+    "${DANTE_DEPS_PREFIX}/lib/libcrypto.a"
+    "${DANTE_DEPS_PREFIX}/lib/libz.a"
+    "${DANTE_DEPS_PREFIX}/lib/libjsoncpp.a"
+    "${DANTE_DEPS_PREFIX}/lib/libjansson.a"
+    "${DANTE_DEPS_PREFIX}/lib/libsodium.a"
+    "${DANTE_DEPS_PREFIX}/lib/libmdnsresponder_embedded.a"
+)
+foreach(lib IN LISTS DANTE_DEPS_LIBS)
+    if(NOT EXISTS "${lib}")
+        message(FATAL_ERROR "Libreria pinned mancante: ${lib}. Esegui scripts/build-activator-deps.sh (o abilita DANTE_BUILD_DEPS).")
+    endif()
+endforeach()
 
 add_library(dante_core STATIC
     src/json.cpp
@@ -27,87 +67,34 @@ add_library(dante_core STATIC
 )
 
 target_include_directories(dante_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(dante_core PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+target_include_directories(dante_core SYSTEM PUBLIC "${DANTE_DEPS_PREFIX}/include")
 
-if(DANTE_WITH_ACTIVATOR_MODULES)
-    find_package(OpenSSL QUIET)
-    if(OpenSSL_FOUND)
-        target_compile_definitions(dante_core PUBLIC DANTE_HAVE_OPENSSL)
-        target_link_libraries(dante_core PUBLIC OpenSSL::SSL OpenSSL::Crypto)
-    endif()
+target_compile_definitions(dante_core PUBLIC
+    DANTE_HAVE_ASIO
+    DANTE_HAVE_BOOST
+    DANTE_HAVE_CURL
+    DANTE_HAVE_JANSSON
+    DANTE_HAVE_JSONCPP
+    DANTE_HAVE_LIBSODIUM
+    DANTE_HAVE_DNSSD
+    DANTE_HAVE_OPENSSL
+    DANTE_HAVE_WEBSOCKETPP
+    DANTE_HAVE_ZLIB
+    ASIO_ENABLE_BOOST
+    ASIO_DISABLE_BOOST_CHRONO
+    CURL_STATICLIB
+    DANTE_MDNSRESPONDER_VERSION="379.27.1"
+)
 
-    find_package(CURL QUIET)
-    if(CURL_FOUND)
-        target_compile_definitions(dante_core PUBLIC DANTE_HAVE_CURL)
-        target_link_libraries(dante_core PUBLIC CURL::libcurl)
-    endif()
+target_link_libraries(dante_core PUBLIC
+    Threads::Threads
+    -Wl,--start-group
+    ${DANTE_DEPS_LIBS}
+    -Wl,--end-group
+    ${CMAKE_DL_LIBS}
+)
 
-    find_package(ZLIB QUIET)
-    if(ZLIB_FOUND)
-        target_compile_definitions(dante_core PUBLIC DANTE_HAVE_ZLIB)
-        target_link_libraries(dante_core PUBLIC ZLIB::ZLIB)
-    endif()
-
-    find_package(Boost QUIET)
-    if(Boost_FOUND)
-        target_compile_definitions(dante_core PUBLIC DANTE_HAVE_BOOST)
-        target_include_directories(dante_core PUBLIC ${Boost_INCLUDE_DIRS})
-    endif()
-
-    find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND)
-        pkg_check_modules(JANSSON QUIET jansson)
-        if(JANSSON_FOUND)
-            target_compile_definitions(dante_core PUBLIC DANTE_HAVE_JANSSON)
-            target_include_directories(dante_core PUBLIC ${JANSSON_INCLUDE_DIRS})
-            target_link_libraries(dante_core PUBLIC ${JANSSON_LIBRARIES})
-        endif()
-
-        pkg_check_modules(JSONCPP QUIET jsoncpp)
-        if(JSONCPP_FOUND)
-            target_compile_definitions(dante_core PUBLIC DANTE_HAVE_JSONCPP)
-            target_include_directories(dante_core PUBLIC ${JSONCPP_INCLUDE_DIRS})
-            target_link_libraries(dante_core PUBLIC ${JSONCPP_LIBRARIES})
-        endif()
-
-        pkg_check_modules(SODIUM QUIET libsodium)
-        if(SODIUM_FOUND)
-            target_compile_definitions(dante_core PUBLIC DANTE_HAVE_LIBSODIUM)
-            target_include_directories(dante_core PUBLIC ${SODIUM_INCLUDE_DIRS})
-            target_link_libraries(dante_core PUBLIC ${SODIUM_LIBRARIES})
-        endif()
-
-        pkg_check_modules(DNSSD QUIET avahi-compat-libdnssd)
-        if(DNSSD_FOUND)
-            target_compile_definitions(dante_core PUBLIC DANTE_HAVE_DNSSD)
-            target_include_directories(dante_core PUBLIC ${DNSSD_INCLUDE_DIRS})
-            target_link_libraries(dante_core PUBLIC ${DNSSD_LIBRARIES})
-        endif()
-    endif()
-
-    find_path(ASIO_INCLUDE_DIR asio.hpp)
-    if(ASIO_INCLUDE_DIR)
-        target_compile_definitions(dante_core PUBLIC DANTE_HAVE_ASIO ASIO_STANDALONE)
-        target_include_directories(dante_core PUBLIC ${ASIO_INCLUDE_DIR})
-    endif()
-
-    find_path(WEBSOCKETPP_INCLUDE_DIR websocketpp/version.hpp)
-    if(WEBSOCKETPP_INCLUDE_DIR)
-        target_compile_definitions(dante_core PUBLIC DANTE_HAVE_WEBSOCKETPP)
-        target_include_directories(dante_core PUBLIC ${WEBSOCKETPP_INCLUDE_DIR})
-    endif()
-endif()
-
-if(WIN32)
-    target_link_libraries(dante_core PUBLIC ws2_32 iphlpapi)
-    target_compile_definitions(dante_core PUBLIC _WIN32_WINNT=0x0601 NOMINMAX WIN32_LEAN_AND_MEAN)
-endif()
-
-if(MSVC)
-    target_compile_options(dante_core PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(dante_core PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+target_compile_options(dante_core PRIVATE -Wall -Wextra -Wpedantic)
 
 add_executable(dante_control_linux src/main_controller.cpp)
 target_link_libraries(dante_control_linux PRIVATE dante_core)

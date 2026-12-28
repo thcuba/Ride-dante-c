@@ -1,9 +1,19 @@
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
 
 #include "dante/activator_modules.hpp"
 #include "dante/aes67_engine.hpp"
@@ -11,6 +21,7 @@
 #include "dante/engine.hpp"
 #include "dante/http_server.hpp"
 #include "dante/json.hpp"
+#include "dante/mdns_embedded_bridge.h"
 #include "dante/subnet_scanner.hpp"
 #include "dante/udp_socket.hpp"
 #include "dante/update.hpp"
@@ -113,10 +124,6 @@ void test_wire() {
 
     auto mdns_q = build_mdns_ptr_query_bytes("_netaudio-arc._udp.local");
     check(mdns_q.size() > 12 && mdns_q[5] == 1, "mDNS PTR query built");
-
-    std::string avahi = "=;eth0;IPv4;FOH-Console;_netaudio-arc._udp;local;foh.local;192.168.1.50;4440;\"manf=Yamaha\" \"model=Rio\"\n";
-    auto avahi_svcs = parse_avahi_browse_output(avahi);
-    check(avahi_svcs.size() == 1 && avahi_svcs[0].ip == "192.168.1.50" && avahi_svcs[0].port == 4440, "Avahi parse");
 }
 
 void test_subnet_scanner() {
@@ -354,40 +361,132 @@ void test_live_udp_loopback() {
     check(!mgr.is_running(), "live VSC stop succeeds");
 }
 
+std::string http_raw_get(uint16_t port, const std::string& accept_encoding, bool* ok) {
+    *ok = false;
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return {};
+    timeval tv{};
+    tv.tv_sec = 5;
+    tv.tv_usec = 0;
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        ::close(fd);
+        return {};
+    }
+    std::string req = "GET /api/big HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n";
+    if (!accept_encoding.empty()) req += "Accept-Encoding: " + accept_encoding + "\r\n";
+    req += "\r\n";
+    size_t sent = 0;
+    while (sent < req.size()) {
+        ssize_t n = ::send(fd, req.data() + sent, req.size() - sent, MSG_NOSIGNAL);
+        if (n <= 0) {
+            ::close(fd);
+            return {};
+        }
+        sent += static_cast<size_t>(n);
+    }
+    std::string raw;
+    char buf[4096];
+    for (;;) {
+        ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) break;
+        raw.append(buf, static_cast<size_t>(n));
+    }
+    ::close(fd);
+    *ok = true;
+    return raw;
+}
+
 void test_activator_modules() {
     using namespace dante::activator;
     auto mods = inspect_modules();
     check(mods.size() == 10, "all 10 CLI Dante Activator modules present");
 
-    bool has_openssl = false, has_curl = false, has_sodium = false, has_mdns = false, has_ws = false, has_zlib = false;
-    for (const auto& m : mods) {
-        if (m.id == "openssl") has_openssl = true;
-        if (m.id == "curl") has_curl = true;
-        if (m.id == "libsodium") has_sodium = true;
-        if (m.id == "mdnsresponder") has_mdns = true;
-        if (m.id == "websocketpp") has_ws = true;
-        if (m.id == "zlib") has_zlib = true;
+    const std::vector<std::string> expected_ids = {
+        "asio", "boost", "curl", "jansson", "jsoncpp", "libsodium",
+        "mdnsresponder", "openssl", "websocketpp", "zlib"
+    };
+    for (const auto& id : expected_ids) {
+        bool found = false;
+        for (const auto& m : mods) {
+            if (m.id == id) found = true;
+        }
+        check(found, "module id present: " + id);
     }
-    check(has_openssl && has_curl && has_sodium && has_mdns && has_ws && has_zlib, "key activator module ids present");
+    for (const auto& m : mods) {
+        check(m.availability == ModuleAvailability::CompiledIn, m.id + " availability is compiled-in");
+        check(m.headers_compiled, m.id + " headers compiled");
+        check(m.used, m.id + " marked as used");
+        check(!m.runtime_so_found && m.runtime_so_path.empty(), m.id + " not loaded via runtime .so");
+        check(!m.active_backend.empty(), m.id + " has active backend (" + m.active_backend + ")");
+        check(!m.detected_version.empty() && m.detected_version == m.reference_version,
+              m.id + " detected version equals reference (" + m.detected_version + " vs " + m.reference_version + ")");
+        check(m.version_match, m.id + " version match flag set");
+        check(m.pinned_sha256.size() == 64, m.id + " pinned sha256 recorded");
+        check(m.upstream_url.rfind("https://", 0) == 0, m.id + " upstream url is HTTPS");
+    }
 
     auto report = modules_report_json();
     check(report.at_or_null("totalCount").as_int() == 10, "modules_report_json totalCount is 10");
+    check(report.at_or_null("compiledInCount").as_int() == 10, "modules_report_json compiledInCount is 10");
+    check(report.at_or_null("runtimeSoCount").as_int() == 0, "modules_report_json runtimeSoCount is 0");
+    check(report.at_or_null("activeExternalBackends").as_int() == 10, "modules_report_json activeExternalBackends is 10");
+    check(report.at_or_null("usedModules").as_int() == 10, "modules_report_json usedModules is 10");
+    check(report.at_or_null("versionMatched").as_int() == 10, "modules_report_json versionMatched is 10");
+    check(report.at_or_null("sourceUrl").as_string() == std::string(AUDINATE_LICENSES_URL),
+          "modules_report_json sourceUrl is the Audinate license page");
+    check(report.at_or_null("profile").as_string().find("CLI Dante Activator") != std::string::npos,
+          "modules_report_json profile names CLI Dante Activator");
+    const auto& report_mods = report.at_or_null("modules").as_array();
+    check(report_mods.size() == 10, "modules_report_json modules array has 10 entries");
+    for (const auto& m : report_mods) {
+        const std::string id = m.at_or_null("id").as_string();
+        check(m.at_or_null("availability").as_string() == "compiled-in", id + " report availability compiled-in");
+        check(m.at_or_null("headersCompiled").as_bool(), id + " report headersCompiled true");
+        check(!m.at_or_null("runtimeSoFound").as_bool(), id + " report runtimeSoFound false");
+        check(m.at_or_null("runtimeSoPath").is_null(), id + " report runtimeSoPath null");
+        check(!m.at_or_null("activeBackend").as_string().empty(), id + " report activeBackend non-empty");
+        check(m.at_or_null("used").as_bool(), id + " report used true");
+        check(m.at_or_null("versionMatch").as_bool(), id + " report versionMatch true");
+        check(m.at_or_null("pinnedSha256").as_string().size() == 64, id + " report pinnedSha256 recorded");
+        check(m.at_or_null("upstreamUrl").as_string().rfind("https://", 0) == 0, id + " report upstreamUrl HTTPS");
+        check(!m.at_or_null("detectedVersion").is_null() &&
+                  m.at_or_null("detectedVersion").as_string() == m.at_or_null("referenceVersion").as_string(),
+              id + " report detectedVersion equals referenceVersion");
+    }
+    check(dante::json::parse(report.dump()).ok, "modules_report_json serializes to valid strict JSON");
+
+    auto summary = modules_summary_json();
+    check(summary.at_or_null("total").as_int() == 10, "modules_summary_json total is 10");
+    check(summary.at_or_null("compiledIn").as_int() == 10, "modules_summary_json compiledIn is 10");
+    check(summary.at_or_null("runtimeSoPresent").as_int() == 0, "modules_summary_json runtimeSoPresent is 0");
+    check(summary.at_or_null("activeExternalBackends").as_int() == 10, "modules_summary_json activeExternalBackends is 10");
+    check(summary.at_or_null("builtinFallback").as_int() == 0, "modules_summary_json builtinFallback is 0");
+    check(summary.at_or_null("usedModules").as_int() == 10, "modules_summary_json usedModules is 10");
+    check(summary.at_or_null("versionMatched").as_int() == 10, "modules_summary_json versionMatched is 10");
+    check(summary.at_or_null("profile").as_string().find("CLI Dante Activator") != std::string::npos,
+          "modules_summary_json profile names CLI Dante Activator");
 
     std::string sha_backend;
     check(sha256_hex("abc", &sha_backend) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
           "activator sha256 matches FIPS vector");
-    check(sha_backend == "openssl" || sha_backend == "openssl-dlopen" || sha_backend == "builtin-fips-sha256",
-          "activator sha256 reports valid backend: " + sha_backend);
-
-    // Confirm update::sha256_hex matches activator::sha256_hex
+    check(sha_backend == "openssl", "activator sha256 reports OpenSSL backend: " + sha_backend);
     check(dante::update::sha256_hex("abc") == sha256_hex("abc"), "update::sha256_hex delegates to activator");
 
     uint8_t rnd[32]{};
     std::string rng_backend;
     check(csprng_bytes(rnd, sizeof(rnd), &rng_backend), "activator CSPRNG returns 32 bytes");
     bool nonzero = false;
-    for (uint8_t b : rnd) if (b != 0) nonzero = true;
-    check(nonzero, "activator CSPRNG output non-zero (" + rng_backend + ")");
+    for (uint8_t b : rnd) {
+        if (b != 0) nonzero = true;
+    }
+    check(nonzero, "activator CSPRNG output non-zero");
+    check(rng_backend == "libsodium", "activator CSPRNG reports libsodium backend: " + rng_backend);
 
     check(validate_https_url("https://api.audinate.com/v1/status"), "allow public HTTPS URL");
     check(!validate_https_url("http://api.audinate.com/"), "reject plaintext HTTP URL");
@@ -395,28 +494,230 @@ void test_activator_modules() {
     check(!validate_https_url("https://169.254.169.254/latest/meta-data/"), "reject metadata SSRF URL");
     check(!validate_https_url("https://127.0.0.1/admin"), "reject loopback HTTPS URL");
 
-    auto j1 = jansson_validate_json(R"({"b":"ok","a":1})");
-    check(j1.ok && j1.normalized.find("\"b\":\"ok\"") != std::string::npos, "jansson adapter JSON ok (" + j1.backend + ")");
-    check(dante::json::active_parser_backend() == j1.backend, "json::parse uses activator JSON backend");
-    auto j2 = jsoncpp_roundtrip_json(R"({"x":[1,2,3]})");
-    check(j2.ok && j2.normalized.find("[1,2,3]") != std::string::npos, "jsoncpp adapter JSON ok");
+    auto blocked_http = https_get("http://api.audinate.com/");
+    check(!blocked_http.ok && blocked_http.backend == "validator" && blocked_http.status_code == 0 && !blocked_http.error.empty(),
+          "https_get rejects non-HTTPS URL at validator before libcurl");
+    auto blocked_ssrf = https_get("https://169.254.169.254/latest/meta-data/");
+    check(!blocked_ssrf.ok && blocked_ssrf.backend == "validator" && blocked_ssrf.status_code == 0 && !blocked_ssrf.error.empty(),
+          "https_get rejects metadata SSRF URL at validator before libcurl");
 
-    // Repetitive XML payload confirms real zlib DEFLATE compression shrinks size when zlib is active
+    auto j1 = jansson_validate_json(R"({"b":"ok","a":1})");
+    check(j1.ok && j1.backend == "jansson" && j1.normalized.find("\"b\":\"ok\"") != std::string::npos,
+          "jansson adapter JSON ok (" + j1.backend + ")");
+    check(dante::json::active_parser_backend() == "jansson+jsoncpp",
+          "json::parse uses jansson+jsoncpp pipeline (" + dante::json::active_parser_backend() + ")");
+    auto j2 = jsoncpp_roundtrip_json(R"({"x":[1,2,3]})");
+    check(j2.ok && j2.backend == "jsoncpp" && j2.normalized.find("[1,2,3]") != std::string::npos,
+          "jsoncpp adapter JSON ok (" + j2.backend + ")");
+
+    const std::vector<std::string> strict_rejects = {
+        R"({"a":1,"a":2})",
+        R"({"a":1 /*x*/})",
+        R"({"a":1} x)",
+        R"({"a":1,})"
+    };
+    for (const auto& bad : strict_rejects) {
+        auto jr = jansson_validate_json(bad);
+        check(!jr.ok && jr.backend == "jansson" && !jr.error.empty() && jr.normalized.empty(),
+              "jansson rejects invalid/strict JSON: " + bad);
+        auto cr = jsoncpp_roundtrip_json(bad);
+        check(!cr.ok && cr.backend == "jsoncpp" && !cr.error.empty() && cr.normalized.empty(),
+              "jsoncpp rejects invalid/strict JSON: " + bad);
+        auto pr = dante::json::parse(bad);
+        check(!pr.ok && pr.error.rfind("jansson: ", 0) == 0, "json::parse rejects via jansson: " + bad);
+    }
+    auto j_null = jansson_validate_json("null");
+    check(j_null.ok && j_null.backend == "jansson", "jansson accepts scalar null root");
+
+    // Repetitive XML payload confirms real zlib DEFLATE compression shrinks size
     std::string xml_blob;
     for (int i = 0; i < 40; ++i) xml_blob += "<channel id=\"1\" label=\"FOH-Main-Left\"/>";
     std::vector<uint8_t> sample(xml_blob.begin(), xml_blob.end());
     auto comp = zlib_compress(sample);
-    check(comp.ok, "zlib compress succeeds (" + comp.backend + ")");
-    if (comp.backend == "zlib" || comp.backend == "zlib-dlopen") {
-        check(comp.data.size() < sample.size() / 4, "real zlib DEFLATE compressed repetitive XML");
-    }
+    check(comp.ok && comp.backend == "zlib", "zlib compress succeeds (" + comp.backend + ")");
+    check(comp.data.size() < sample.size() / 4, "real zlib DEFLATE compressed repetitive XML");
     auto decomp = zlib_decompress(comp.data);
-    check(decomp.ok && decomp.data == sample, "zlib decompress roundtrip");
+    check(decomp.ok && decomp.backend == "zlib" && decomp.data == sample, "zlib decompress roundtrip");
+
+    auto gz = zlib_gzip_compress(sample);
+    check(gz.ok && gz.backend == "zlib" && gz.data.size() >= 2 && gz.data[0] == 0x1f && gz.data[1] == 0x8b,
+          "zlib gzip encoder produces RFC-1952 header");
+    auto gz_rt = zlib_decompress(gz.data);
+    check(gz_rt.ok && gz_rt.data == sample, "zlib decompress auto-detects gzip wrapper");
+
+    auto df = zlib_deflate_compress(sample);
+    check(df.ok && df.backend == "zlib" && !df.data.empty() && df.data[0] == 0x78,
+          "zlib deflate encoder produces RFC-1950 zlib header");
+    auto df_rt = zlib_decompress(df.data);
+    check(df_rt.ok && df_rt.data == sample, "zlib decompress auto-detects zlib wrapper");
+
+    std::vector<uint8_t> truncated(comp.data.begin(), comp.data.begin() + static_cast<std::ptrdiff_t>(comp.data.size() / 2));
+    auto trunc_res = zlib_decompress(truncated);
+    check(!trunc_res.ok && trunc_res.backend == "zlib" && !trunc_res.error.empty() && trunc_res.data.empty(),
+          "zlib decompress rejects truncated stream");
+    auto corrupt_res = zlib_decompress(std::vector<uint8_t>{0xde, 0xad, 0xbe, 0xef});
+    check(!corrupt_res.ok && corrupt_res.backend == "zlib" && corrupt_res.data.empty(),
+          "zlib decompress rejects corrupt stream");
+    auto limit_res = zlib_decompress(comp.data, 16);
+    check(!limit_res.ok && limit_res.error.find("limite") != std::string::npos && limit_res.data.empty(),
+          "zlib decompress enforces output limit");
+    auto empty_res = zlib_decompress({});
+    check(!empty_res.ok && !empty_res.error.empty(), "zlib decompress rejects empty input");
+
+    auto empty_comp = zlib_compress({});
+    check(empty_comp.ok && empty_comp.backend == "zlib", "zlib compress accepts empty input");
+    auto empty_rt = zlib_decompress(empty_comp.data);
+    check(empty_rt.ok && empty_rt.data.empty(), "zlib empty payload roundtrip");
 
     // Official RFC-6455 section 1.3 WebSocket handshake test vector
     check(websocket_accept_key("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
           "RFC-6455 Sec-WebSocket-Accept exact vector");
-    check(!boost_backend_info().empty(), "boost backend info non-empty");
+    check(boost_backend_info() == "boost-system-1.83.0", "boost backend info reports Boost.System 1.83.0: " + boost_backend_info());
+}
+
+void test_activator_http_zlib() {
+    using namespace dante::activator;
+    dante::http::HttpServer srv;
+    std::string big_json = "{\"payload\":\"" + std::string(2048, 'A') + "\"}";
+    srv.route("GET", "/api/big", [&big_json](const dante::http::Request&) {
+        return dante::http::Response::json(200, big_json);
+    });
+    std::string err;
+    check(srv.listen("127.0.0.1", 0, &err), "http loopback listen: " + err);
+    uint16_t port = srv.port();
+    check(port != 0, "http server reports bound port");
+
+    auto fetch = [port](const std::string& ae, bool* ok, std::string* headers, std::string* body) {
+        std::string raw = http_raw_get(port, ae, ok);
+        size_t split = raw.find("\r\n\r\n");
+        if (split == std::string::npos) {
+            *ok = false;
+            return;
+        }
+        *headers = raw.substr(0, split);
+        *body = raw.substr(split + 4);
+        std::transform(headers->begin(), headers->end(), headers->begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    };
+
+    bool ok = false;
+    std::string h, b;
+
+    fetch("gzip", &ok, &h, &b);
+    check(ok && h.rfind("http/1.1 200", 0) == 0, "http gzip response is 200");
+    check(h.find("content-encoding: gzip") != std::string::npos && h.find("vary: accept-encoding") != std::string::npos,
+          "http gzip negotiation headers");
+    auto gz_dec = zlib_decompress(std::vector<uint8_t>(b.begin(), b.end()));
+    check(gz_dec.ok && std::string(gz_dec.data.begin(), gz_dec.data.end()) == big_json, "http gzip body inflates to JSON");
+
+    fetch("deflate", &ok, &h, &b);
+    check(ok && h.find("content-encoding: deflate") != std::string::npos && h.find("vary: accept-encoding") != std::string::npos,
+          "http deflate negotiation headers");
+    auto df_dec = zlib_decompress(std::vector<uint8_t>(b.begin(), b.end()));
+    check(df_dec.ok && std::string(df_dec.data.begin(), df_dec.data.end()) == big_json, "http deflate body inflates to JSON");
+
+    fetch("gzip;q=0.5, deflate;q=1.0", &ok, &h, &b);
+    check(ok && h.find("content-encoding: deflate") != std::string::npos && h.find("content-encoding: gzip") == std::string::npos,
+          "http negotiation honors q-values (deflate preferred)");
+
+    fetch("gzip, deflate", &ok, &h, &b);
+    check(ok && h.find("content-encoding: gzip") != std::string::npos, "http negotiation prefers gzip on tie");
+
+    fetch("gzip;q=0, deflate;q=0", &ok, &h, &b);
+    check(ok && h.find("content-encoding:") == std::string::npos && b == big_json, "http negotiation honors q=0 as refusal");
+
+    fetch("identity", &ok, &h, &b);
+    check(ok && h.find("content-encoding:") == std::string::npos && b == big_json, "http identity returns uncompressed JSON");
+
+    fetch("", &ok, &h, &b);
+    check(ok && h.find("content-encoding:") == std::string::npos && b == big_json, "http without Accept-Encoding returns uncompressed JSON");
+
+    srv.stop();
+    check(!srv.is_running(), "http loopback server stops");
+}
+
+void test_activator_asio_udp() {
+    using namespace dante::activator;
+
+    dante::net::UdpSocket echo_sock;
+    check(echo_sock.open(false), "asio test echo socket opens");
+    std::string err;
+    check(echo_sock.bind_ipv4("127.0.0.1", 0, &err), "asio test echo socket binds: " + err);
+    sockaddr_in bound{};
+    socklen_t bound_len = sizeof(bound);
+    uint16_t echo_port = 0;
+    if (::getsockname(echo_sock.handle(), reinterpret_cast<sockaddr*>(&bound), &bound_len) == 0) {
+        echo_port = ntohs(bound.sin_port);
+    }
+    check(echo_port != 0, "asio test echo socket has ephemeral port");
+    std::thread echo([&echo_sock]() {
+        auto rr = echo_sock.recv_from(2000);
+        if (rr.status == dante::net::UdpSocket::RecvResult::Status::Ok) {
+            echo_sock.send_to(rr.from_ip, rr.from_port, rr.data);
+        }
+    });
+    auto r = asio_udp_exchange("127.0.0.1", echo_port, std::vector<uint8_t>{1, 2, 3}, 800);
+    echo.join();
+    check(r.ok && r.backend == "asio+boost-system" && r.error.empty() && !r.timed_out,
+          "asio UDP exchange succeeds over loopback (" + r.error + ")");
+    check(r.rx_bytes == std::vector<uint8_t>({1, 2, 3}), "asio UDP exchange receives echoed payload");
+    check(r.rtt_ms >= 0.0, "asio UDP exchange reports non-negative RTT");
+    echo_sock.close();
+
+    dante::net::UdpSocket silent_sock;
+    check(silent_sock.open(false) && silent_sock.bind_ipv4("127.0.0.1", 0, &err), "asio test silent socket binds: " + err);
+    sockaddr_in silent_bound{};
+    socklen_t silent_len = sizeof(silent_bound);
+    uint16_t silent_port = 0;
+    if (::getsockname(silent_sock.handle(), reinterpret_cast<sockaddr*>(&silent_bound), &silent_len) == 0) {
+        silent_port = ntohs(silent_bound.sin_port);
+    }
+    check(silent_port != 0, "asio test silent socket has ephemeral port");
+    auto t0 = std::chrono::steady_clock::now();
+    auto tr = asio_udp_exchange("127.0.0.1", silent_port, std::vector<uint8_t>{1, 2, 3}, 150);
+    auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    check(!tr.ok && tr.timed_out && tr.error == "timeout" && tr.rx_bytes.empty() && tr.backend == "asio+boost-system",
+          "asio UDP exchange times out when no reply arrives (" + tr.error + ")");
+    check(elapsed_ms >= 100 && elapsed_ms < 2500, "asio UDP timeout respects requested duration (" + std::to_string(elapsed_ms) + " ms)");
+    silent_sock.close();
+
+    auto bad = asio_udp_exchange("8.8.8.8", 4440, std::vector<uint8_t>{1}, 100);
+    check(!bad.ok && !bad.timed_out && !bad.error.empty() && bad.backend.empty(),
+          "asio UDP exchange rejects disallowed target IP before socket I/O");
+}
+
+void test_activator_dnssd() {
+    using namespace dante::activator;
+    check(std::string(dante_mdns_bridge_info()).find("mDNSResponder") != std::string::npos &&
+              std::string(dante_mdns_bridge_info()).find("379.27.1") != std::string::npos,
+          "embedded mDNSResponder bridge reports 379.27.1 core");
+
+    check(dante_mdns_browse("_netaudio-arc._udp", 50, nullptr) == -1, "dante_mdns_browse rejects null output buffer");
+
+    static dante_mdns_browse_result missing{};
+    check(dante_mdns_browse("", 50, &missing) == -1 && missing.error[0] != '\0' && missing.supported == 0,
+          "dante_mdns_browse rejects empty service type");
+
+    static dante_mdns_browse_result raw{};
+    int rc = dante_mdns_browse("_netaudio-arc._udp", 50, &raw);
+    bool core_ok = rc == 0 && raw.supported == 1;
+    check(core_ok, std::string("embedded mDNSResponder browse runs (rc=") + std::to_string(rc) +
+                       ", status=" + std::to_string(raw.init_status) + ", error=" + raw.error + ")");
+    if (core_ok) {
+        check(raw.count <= DANTE_MDNS_MAX_SERVICES, "embedded mDNSResponder browse result bounded");
+    }
+
+    auto dnssd = dnssd_browse_services("_netaudio-arc._udp", 50);
+    if (core_ok) {
+        check(dnssd.supported, "dnssd_browse_services reports embedded mDNSResponder supported");
+        check(dnssd.note.find("servizi DNS-SD risolti via") != std::string::npos &&
+                  dnssd.note.find("mDNSResponder") != std::string::npos,
+              "dnssd_browse_services note names embedded mDNSResponder (" + dnssd.note + ")");
+        check(dnssd.services.size() == raw.count, "dnssd_browse_services maps every resolved service");
+    } else {
+        check(!dnssd.supported && dnssd.note.find("mDNSResponder") != std::string::npos,
+              "dnssd_browse_services surfaces embedded mDNSResponder error (" + dnssd.note + ")");
+    }
 }
 
 void test_audio_bridge() {
@@ -543,6 +844,9 @@ int main() {
     test_aes67_engine();
     test_live_udp_loopback();
     test_activator_modules();
+    test_activator_http_zlib();
+    test_activator_asio_udp();
+    test_activator_dnssd();
     test_audio_bridge();
     test_live_websocket();
 

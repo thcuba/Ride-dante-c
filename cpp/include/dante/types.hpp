@@ -114,7 +114,7 @@ struct DanteDevice {
     int conmon_port = 8700;
     std::string last_sync_at;
     std::string last_sync_status; // ack, timeout, error, nack
-    std::string discovered_via;   // avahi, mdns-raw, subnet-arc, udp-ip, manual
+    std::string discovered_via;   // mdns-dnssd (mDNSResponder embedded), mdns-raw, subnet-arc, udp-ip, manual
 };
 
 struct ComputedClockState {

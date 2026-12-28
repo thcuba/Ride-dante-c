@@ -1,6 +1,6 @@
 # Dante Control Linux
 
-Web interface and Node.js/Linux backend inspired by **Dante Controller**, designed to configure and diagnose **Dante** audio networks (ARC `UDP 4440`, ConMon `UDP 8700`, Avahi/mDNS `UDP 5353`). The repository also hosts an independent, standalone **AES67 Virtual Soundcard** module (`packages/virtual-soundcard/`, port `3001`) that interoperates with the controller over real UDP (`ARC` / `ConMon`) when its bridge is enabled.
+Web interface and Node.js/Linux backend inspired by **Dante Controller**, designed to configure and diagnose **Dante** audio networks (ARC `UDP 4440`, ConMon `UDP 8700`, mDNS/DNS-SD `UDP 5353`). The repository also ships a **C++20 backend** (`cpp/`) built on the same 10 open-source modules listed by Audinate for **CLI Dante Activator (Linux x86_64)** (see [C++20 Activator Backend](#c20-activator-backend-cpp)). The repository also hosts an independent, standalone **AES67 Virtual Soundcard** module (`packages/virtual-soundcard/`, port `3001`) that interoperates with the controller over real UDP (`ARC` / `ConMon`) when its bridge is enabled.
 
 ---
 
@@ -17,7 +17,7 @@ Web interface and Node.js/Linux backend inspired by **Dante Controller**, design
 - **Network Status (`Network Status`):** estimated Tx/Rx bandwidth, primary subnet verification, link state and speed (`100M` / `1G` / `10G`), and Rx/CRC/Drop error counters from ConMon telemetry.
 - **Events (`Events`):** chronological log of routing, clock, network, multicast, AES67, preset, and security events.
 - **Linux Host (`Linux Host`):**
-  - **Interfaces & CLI:** host interface detection and ready-to-use commands for `avahi-browse`, `ptp4l`, and PipeWire.
+  - **Interfaces & CLI:** host interface detection and ready-to-use commands for `dante_control_linux --discover` (embedded mDNSResponder), `ptp4l`, and PipeWire.
   - **Packet Inspector:** direct ARC probe (`GET_DEVICE_NAME`), `Connect Node IP` (full ARC + ConMon sync), raw mDNS query (`_netaudio-arc._udp.local`), and hex dumps of TX/RX binary frames (`ARC`, `ConMon`, `mDNS`, `SAP/SDP`).
   - **XML Presets:** persistent storage in `.data/presets.json`, plus import and export of XML snapshots compatible with routing and multicast configurations.
 
@@ -39,7 +39,8 @@ The Virtual Soundcard is shipped as a completely decoupled standalone package wi
 ## Requirements
 
 - **Node.js** `>= 22.18.0` (native erasable TypeScript execution in production)
-- **Linux** recommended for `avahi-browse` discovery, LAN multicast sockets, `ptp4l`, and PipeWire/ALSA integration
+- **Linux** recommended for LAN multicast sockets (`mDNS`/`DNS-SD` UDP 5353, also without Avahi), `ptp4l`, and PipeWire/ALSA integration
+- **C++20 backend (optional):** Linux x86_64 with `gcc`/`g++`, `make`, `cmake`, `ninja-build`, `perl` for the 10 pinned modules (built from source by `make -C cpp deps`)
 - Local HTTP port: `3000` (configurable via the `PORT` environment variable)
 
 ---
@@ -67,9 +68,42 @@ npm run start:vsoundcard
 
 ---
 
+## C++20 Activator Backend (`cpp/`)
+
+The `cpp/` directory contains the C++20 controller (`dante_control_linux`), the standalone AES67 Virtual Soundcard engine (`aes67_vsoundcard`) and the test suite (`dante_tests`). It adopts and actually links the **10 open-source modules** listed by Audinate for the reference profile *CLI Dante Activator (Linux x86_64)* ? <https://www.audinate.com/legal/software-licensing/cli-dante-activator-linux-x86_64-open-source-licenses/>:
+
+| Module | Pinned version | License | Real usage in `cpp/` |
+| --- | --- | --- | --- |
+| asio | 1.18.1 | BSL-1.0 | Asynchronous UDP exchange over Boost.System (`ASIO_ENABLE_BOOST`) |
+| Boost | 1.83.0 | BSL-1.0 | `boost::system::error_code`/`errc` used by Asio |
+| cURL | 8.8.0 | curl | Static HTTPS client (`https_get`) with HTTPS-only protocol lock |
+| jansson | 2.13.1 | MIT | Strict JSON validation (stage 1, duplicate keys rejected) |
+| jsoncpp | 1.9.5 | MIT | Strict JSON round-trip (stage 2) |
+| libsodium | 1.0.19 | ISC | CSPRNG (`randombytes_buf`) for nonces and sequence numbers |
+| mDNSResponder | 379.27.1 | Apache-2.0 | Embedded `mDNSCore` + `mDNSPosix` DNS-SD browse/resolve (`_netaudio-arc._udp`) ? replaces Avahi |
+| OpenSSL | 3.3.1 | Apache-2.0 | SHA-256 via `EVP_Digest` and TLS for static cURL |
+| WebSocket++ | 0.8.2 | BSD-3-Clause | `sha1` + `base64` for the RFC-6455 `Sec-WebSocket-Accept` value |
+| zlib | 1.2.11 | Zlib | HTTP `gzip`/`deflate` content negotiation + compress/inflate helpers |
+
+`make -C cpp deps` downloads each pinned upstream tarball, verifies its SHA-256 and builds static libraries/headers into `cpp/build/.deps/prefix`. There is **no `dlopen`**, **no system `-dev` auto-detection** and **no built-in fallback**: `cpp/src/activator_modules.cpp` fails at compile time (`#error`) if any module is missing, and `dante_control_linux --modules` (or `GET /api/activator/modules`) reports each module as `compiled-in` with its detected runtime version, reference version, pinned SHA-256 and upstream URL.
+
+```bash
+# Linux x86_64: compilers + make/cmake/ninja/perl (no -dev packages of the 10 modules)
+sudo bash cpp/scripts/install-deps-debian.sh
+make -C cpp deps      # download + SHA-256 + static build of the 10 pinned modules
+make -C cpp           # dante_control_linux, aes67_vsoundcard, dante_tests
+make -C cpp test      # module checks, HTTP zlib negotiation, Asio UDP, embedded mDNSResponder
+./cpp/build/dante_control_linux --modules
+./cpp/build/dante_control_linux --discover
+```
+
+Full build documentation, API and CMake instructions: [`cpp/README.md`](cpp/README.md); licenses, upstream URLs and SHA-256 digests: [`cpp/THIRD_PARTY_NOTICES.md`](cpp/THIRD_PARTY_NOTICES.md).
+
+---
+
 ## Automated Linux Installation (External Dependencies)
 
-`scripts/install-linux-deps.sh` supports **Debian/Ubuntu/Mint/Pop!_OS** (`apt`), **Fedora/RHEL/Rocky/Alma** (`dnf`), and **Arch/Manjaro/EndeavourOS** (`pacman`). It installs system packages (`avahi-daemon`, `avahi-utils`, `nss-mdns`, `linuxptp`, `pipewire`, `wireplumber`, `alsa-utils`, `iproute2`), configures `/etc/linuxptp/aes67.cfg`, verifies Node.js `>= 22`, and runs `npm install && npm run build`.
+`scripts/install-linux-deps.sh` supports **Debian/Ubuntu/Mint/Pop!_OS** (`apt`), **Fedora/RHEL/Rocky/Alma** (`dnf`), and **Arch/Manjaro/EndeavourOS** (`pacman`). It installs system packages (`linuxptp`, `pipewire`, `wireplumber`, `alsa-utils`, `iproute2`; no Avahi packages are required), configures `/etc/linuxptp/aes67.cfg`, verifies Node.js `>= 22`, and runs `npm install && npm run build`.
 
 ```bash
 # Dry run without modifying the system
@@ -91,13 +125,13 @@ Additional options:
 
 ### Running with Docker (Linux LAN)
 
-The `Dockerfile` runs as the unprivileged `node` user and installs only the runtime tools actually used inside the container (`avahi-utils` and `ca-certificates`), while `docker-compose.yml` uses `network_mode: host` so AES67 multicast, mDNS, and ARC work on the local network:
+The `Dockerfile` runs as the unprivileged `node` user and installs only `ca-certificates` (no `avahi-daemon`/`avahi-utils`: mDNS uses raw UDP 5353 in the Node server, while the C++ controller embeds mDNSResponder 379.27.1), while `docker-compose.yml` uses `network_mode: host` so AES67 multicast, mDNS, and ARC work on the local network:
 
 ```bash
 docker compose up --build -d
 ```
 
-> Note: `ptp4l`, PipeWire, WirePlumber, ALSA (`snd-aloop`), `ravenna-alsa-lkm`, and `iproute2` are intended to run directly on the Linux host OS rather than inside the unprivileged container. To let `avahi-browse` query the host `avahi-daemon`, uncomment the read-only `/run/dbus/system_bus_socket` mount in `docker-compose.yml`.
+> Note: `ptp4l`, PipeWire, WirePlumber, ALSA (`snd-aloop`), `ravenna-alsa-lkm`, and `iproute2` are intended to run directly on the Linux host OS rather than inside the unprivileged container. No D-Bus/Avahi socket mount is needed: the Node server queries `224.0.0.251:5353` directly with raw multicast mDNS, and the C++ controller runs the mDNSResponder embedded core in-process.
 
 ---
 
@@ -130,7 +164,7 @@ The final executable is written to `build-win/out/DanteControlLinux-Setup-<versi
 
 | Workflow | Trigger | Output |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | Push to `main`/`master` and PRs | TypeScript lint, production build, and script validation for Dante Control Linux on Linux and Windows |
+| `.github/workflows/ci.yml` | Push to `main`/`master` and PRs | TypeScript lint, production build, and script validation for Dante Control Linux on Linux and Windows, plus the C++20 build/test of the 10 pinned CLI Dante Activator modules on Linux x86_64 |
 | `.github/workflows/vsoundcard-ci.yml` | Changes to `packages/virtual-soundcard/**`, manual, or `workflow_call` | Independent Virtual Soundcard build, isolation verification, and `aes67-virtual-soundcard-<v>.tar.gz` + `.sha256` |
 | `.github/workflows/e2e-integration.yml` | Push to `main`/`master`, PRs, or manual | Live HTTP + UDP loopback E2E verification between Dante Control Linux and standalone Virtual Soundcard |
 | `.github/workflows/validate-workflows.yml` | Changes to `.github/workflows/**`, `.github/dependabot.yml`, PRs, or manual | Static linting of workflow files (`actionlint`) and YAML validation for Dependabot |
@@ -172,7 +206,7 @@ The standalone **AES67 Virtual Soundcard** provides the same button and endpoint
 | `GET` | `/api/network/interfaces` | List of host IPv4 interfaces |
 | `POST` | `/api/network/scan` | Linux host diagnostics and scan |
 | `GET` / `POST` / `DELETE` | `/api/presets` / `/api/presets/:id` | Local XML preset persistence |
-| `POST` | `/api/dante/discover` | mDNS discovery (`avahi-browse` + raw `UDP 5353`) and node sync |
+| `POST` | `/api/dante/discover` | mDNS discovery (legacy `avahi-browse` when available + raw `UDP 5353` in the Node server; embedded mDNSResponder DNS-SD in the C++ controller) and node sync |
 | `POST` | `/api/dante/probe` | Direct ARC `GET_DEVICE_NAME` probe (`UDP 4440`) |
 | `POST` | `/api/dante/mdns-browse` | Raw PTR query for `_netaudio-arc._udp.local` |
 | `POST` | `/api/dante/sync-device` | Full single-IP sync (ARC + ConMon) |

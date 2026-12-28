@@ -12,6 +12,7 @@
 #include <set>
 #include <thread>
 
+#include "dante/mdns_embedded_bridge.h"
 #include "dante/platform.hpp"
 #include "dante/subnet_scanner.hpp"
 #include "dante/udp_socket.hpp"
@@ -41,14 +42,13 @@ std::string sanitize_iface(const std::string& raw) {
     return raw;
 }
 
-uint16_t random_seq() {
+uint16_t random_seq(std::string* error_out = nullptr) {
     uint16_t val = 0;
     if (activator::csprng_bytes(reinterpret_cast<uint8_t*>(&val), sizeof(val))) {
         return val == 0 ? 1 : val;
     }
-    static std::atomic<uint32_t> counter {1234};
-    uint32_t v = counter.fetch_add(1) & 0xffffu;
-    return static_cast<uint16_t>(v == 0 ? 1 : v);
+    if (error_out) *error_out = "Generatore casuale crittografico libsodium non disponibile (sodium_init/randombytes_buf).";
+    return 0;
 }
 
 net::ExchangeResult activator_udp_exchange(
@@ -190,30 +190,23 @@ json::Value DanteService::get_network_interfaces_json() const {
 
 json::Value DanteService::post_network_scan_json(const json::Value& body) const {
     std::string iface = sanitize_iface(body.at_or_null("interfaceName").as_string_or("eth0"));
-    bool avahi = platform::command_exists("avahi-browse");
     bool ptp4l = platform::command_exists("ptp4l");
     bool pw = platform::command_exists("pw-cli");
 
     json::Value notes = json::Value::array();
     std::string mode = "sandbox";
-    std::string raw_output;
     int discovered = 0;
 
-    if (avahi) {
-        bool ok = false;
-        raw_output = platform::run_command_capture("avahi-browse", {"-t", "-p", "_netaudio-arc._udp"}, 2500, &ok);
-        if (ok) {
-            mode = "live";
-            auto parsed = wire::parse_avahi_browse_output(raw_output);
-            discovered = static_cast<int>(parsed.size());
-            notes.push_back(discovered > 0
-                ? "Trovati " + std::to_string(discovered) + " annunci mDNS _netaudio-arc._udp sulla rete locale."
-                : "Scansione Avahi completata: nessun dispositivo hardware Dante rilevato su questo segmento LAN.");
-        } else {
-            notes.push_back("Demone Avahi presente ma non attivo o inaccessibile in questo ambiente.");
-        }
+    // DNS-SD browse is performed in-process by the embedded mDNSResponder core (379.27.1).
+    const auto dnssd = activator::dnssd_browse_services("_netaudio-arc._udp", 1000);
+    if (dnssd.supported) {
+        mode = "live";
+        discovered = static_cast<int>(dnssd.services.size());
+        notes.push_back(discovered > 0
+            ? "Trovati " + std::to_string(discovered) + " annunci mDNS _netaudio-arc._udp tramite mDNSResponder embedded."
+            : "Scansione mDNSResponder embedded completata: nessun dispositivo hardware Dante rilevato su questo segmento LAN.");
     } else {
-        notes.push_back(platform::format_missing_host_tool_note("avahi"));
+        notes.push_back(dnssd.note);
     }
 
     notes.push_back(ptp4l
@@ -227,12 +220,13 @@ json::Value DanteService::post_network_scan_json(const json::Value& body) const 
     out["mode"] = mode;
     out["timestamp"] = platform::iso_timestamp_now();
     out["interfaceUsed"] = iface;
-    out["avahiAvailable"] = avahi;
+    // Legacy key kept for frontend compatibility: now reflects the embedded mDNSResponder backend.
+    out["avahiAvailable"] = dnssd.supported;
+    out["dnssdBackend"] = "mdnsresponder-embedded";
     out["ptp4lAvailable"] = ptp4l;
     out["pipewireAvailable"] = pw;
     out["discoveredCount"] = discovered;
     out["notes"] = std::move(notes);
-    if (!raw_output.empty()) out["rawOutput"] = raw_output;
     return out;
 }
 
@@ -352,64 +346,27 @@ std::pair<int, json::Value> DanteService::delete_preset(const std::string& id) {
 
 MdnsBrowseResult DanteService::browse_mdns_raw(const std::string& service_name, int listen_ms) {
     MdnsBrowseResult res;
+    std::string regtype = service_name;
+    const std::string local_suffix = ".local";
+    if (regtype.size() > local_suffix.size() &&
+        regtype.compare(regtype.size() - local_suffix.size(), local_suffix.size(), local_suffix) == 0) {
+        regtype.resize(regtype.size() - local_suffix.size());
+    }
     res.query_bytes = wire::build_mdns_ptr_query_bytes(service_name);
     res.query_hex = wire::format_wire_hex_dump(res.query_bytes);
-    res.status = "sandbox";
 
-    net::UdpSocket sock;
-    if (!sock.open(true) || !sock.bind_ipv4("0.0.0.0", 0)) {
-        res.note = "Multicast mDNS (224.0.0.251:5353) non disponibile in questo ambiente.";
-        return res;
+    // DNS-SD browse/resolve is executed in-process by mDNSResponder 379.27.1 (no Avahi, no raw socket fallback).
+    const auto dnssd = activator::dnssd_browse_services(regtype, listen_ms);
+    res.status = dnssd.supported ? "ok" : "sandbox";
+    res.services = dnssd.services;
+    for (const auto& s : dnssd.services) {
+        json::Value ro = json::Value::object();
+        ro["fromIp"] = s.ip;
+        ro["size"] = static_cast<uint64_t>(s.instance_name.size());
+        ro["textPreview"] = s.instance_name + " (" + s.host + ":" + std::to_string(s.port) + ")";
+        res.responses.push_back(std::move(ro));
     }
-    sock.set_multicast_ttl(255);
-    std::string err;
-    if (!sock.send_to("224.0.0.251", 5353, res.query_bytes, &err)) {
-        res.note = "Invio multicast mDNS limitato dall'host (" + err + ").";
-        return res;
-    }
-
-    int64_t deadline = platform::epoch_ms_now() + listen_ms;
-    std::set<std::string> seen_pkts;
-    std::set<std::string> seen_svcs;
-
-    while (platform::epoch_ms_now() < deadline && res.responses.as_array().size() < 32) {
-        int rem = static_cast<int>(std::max<int64_t>(20, deadline - platform::epoch_ms_now()));
-        auto r = sock.recv_from(rem, 4096);
-        if (r.status != net::UdpSocket::RecvResult::Status::Ok) break;
-
-        std::string pkey = r.from_ip + ":" + std::to_string(r.data.size());
-        if (!seen_pkts.count(pkey)) {
-            seen_pkts.insert(pkey);
-            std::string preview;
-            for (unsigned char b : r.data) {
-                preview.push_back((b >= 32 && b <= 126) ? static_cast<char>(b) : ' ');
-                if (preview.size() >= 120) break;
-            }
-            json::Value ro = json::Value::object();
-            ro["fromIp"] = r.from_ip;
-            ro["size"] = static_cast<uint64_t>(r.data.size());
-            ro["textPreview"] = preview;
-            res.responses.push_back(std::move(ro));
-        }
-
-        auto parsed = wire::parse_mdns_response_bytes(r.data);
-        for (auto& svc : parsed) {
-            if (svc.ip.empty() && wire::is_allowed_dante_target_ip(r.from_ip)) svc.ip = r.from_ip;
-            std::string skey = svc.ip + ":" + svc.instance_name;
-            if (!seen_svcs.count(skey)) {
-                seen_svcs.insert(skey);
-                res.services.push_back(std::move(svc));
-            }
-        }
-    }
-
-    if (!res.responses.as_array().empty()) {
-        res.status = "ok";
-        res.note = "Rilevate " + std::to_string(res.responses.as_array().size()) +
-                   " risposte mDNS (" + std::to_string(res.services.size()) + " servizi _netaudio-arc._udp decodificati).";
-    } else {
-        res.note = "Query mDNS multicast inviata a 224.0.0.251:5353: nessun dispositivo Dante ha risposto su questo segmento LAN.";
-    }
+    res.note = dnssd.note;
     return res;
 }
 
@@ -422,8 +379,16 @@ SyncDeviceResult DanteService::interrogate_device(
 ) {
     SyncDeviceResult out;
     std::string target = ip + ":" + std::to_string(port);
+    std::string seq_error;
+    const uint16_t seq = random_seq(&seq_error);
+    if (seq == 0) {
+        out.ok = false;
+        out.status = "error";
+        out.note = seq_error;
+        return out;
+    }
 
-    auto name_frame = wire::encode_arc_get_device_name(random_seq());
+    auto name_frame = wire::encode_arc_get_device_name(seq);
     out.packets.push_back(make_packet_trace("TX", "ARC", port, target, "GET_DEVICE_NAME", name_frame, "GET_DEVICE_NAME -> " + target));
     auto name_res = activator_udp_exchange(ip, port, name_frame, 750);
     if (name_res.status != net::ExchangeResult::Status::Reply) {
@@ -444,7 +409,7 @@ SyncDeviceResult DanteService::interrogate_device(
         "DEVICE_NAME \"" + resolved_name + "\""
     ));
 
-    auto cnt_frame = wire::encode_arc_get_channel_count(random_seq());
+    auto cnt_frame = wire::encode_arc_get_channel_count(static_cast<uint16_t>(seq + 1));
     auto cnt_res = activator_udp_exchange(ip, port, cnt_frame, 600);
     int tx_count = 0, rx_count = 0;
     if (cnt_res.status == net::ExchangeResult::Status::Reply) {
@@ -457,7 +422,7 @@ SyncDeviceResult DanteService::interrogate_device(
     std::vector<wire::DecodedChannelEntry> tx_channels;
     int tx_limit = std::min(64, tx_count > 0 ? tx_count : 16);
     for (int start = 1; start <= tx_limit; start += 16) {
-        auto f = wire::encode_arc_get_tx_channels(random_seq(), static_cast<uint16_t>(start));
+        auto f = wire::encode_arc_get_tx_channels(static_cast<uint16_t>(seq + 2 + static_cast<uint16_t>(start)), static_cast<uint16_t>(start));
         auto r = activator_udp_exchange(ip, port, f, 550);
         if (r.status != net::ExchangeResult::Status::Reply) break;
         auto batch = wire::decode_arc_tx_channels_reply(r.rx_bytes);
@@ -474,7 +439,7 @@ SyncDeviceResult DanteService::interrogate_device(
     std::string now_iso = platform::iso_timestamp_now();
     int rx_limit = std::min(64, rx_count > 0 ? rx_count : 16);
     for (int start = 1; start <= rx_limit; start += 16) {
-        auto f = wire::encode_arc_get_rx_channels(random_seq(), static_cast<uint16_t>(start));
+        auto f = wire::encode_arc_get_rx_channels(static_cast<uint16_t>(seq + 130 + static_cast<uint16_t>(start)), static_cast<uint16_t>(start));
         auto r = activator_udp_exchange(ip, port, f, 550);
         if (r.status != net::ExchangeResult::Status::Reply) break;
         auto batch = wire::decode_arc_rx_channels_reply(r.rx_bytes);
@@ -497,7 +462,7 @@ SyncDeviceResult DanteService::interrogate_device(
     }
 
     // Best-effort ConMon telemetry poll
-    auto cm_frame = wire::encode_conmon_telemetry_request(random_seq());
+    auto cm_frame = wire::encode_conmon_telemetry_request(static_cast<uint16_t>(seq + 300));
     auto cm_res = activator_udp_exchange(ip, conmon_port, cm_frame, 450);
     std::optional<wire::ConMonTelemetryData> telem;
     if (cm_res.status == net::ExchangeResult::Status::Reply) {
@@ -631,7 +596,14 @@ std::pair<int, json::Value> DanteService::probe(const json::Value& body) {
     }
     int timeout_ms = clamp_timeout(body.at_or_null("timeoutMs"), 900);
     uint16_t port = clamp_port(body.at_or_null("port"), 4440);
-    auto frame = wire::encode_arc_get_device_name(random_seq());
+    std::string seq_error;
+    const uint16_t seq = random_seq(&seq_error);
+    if (seq == 0) {
+        json::Value e = json::Value::object();
+        e["error"] = seq_error;
+        return {503, std::move(e)};
+    }
+    auto frame = wire::encode_arc_get_device_name(seq);
     auto res = activator_udp_exchange(ip, port, frame, timeout_ms);
 
     json::Value out = json::Value::object();
@@ -663,6 +635,8 @@ json::Value DanteService::mdns_browse() {
     out["status"] = r.status;
     out["service"] = "_netaudio-arc._udp.local";
     out["multicastAddress"] = "224.0.0.251:5353";
+    out["backend"] = "mdnsresponder-embedded";
+    out["bridgeInfo"] = dante_mdns_bridge_info();
     out["queryHex"] = r.query_hex;
     out["responses"] = r.responses;
     json::Value svcs = json::Value::array();
@@ -670,8 +644,13 @@ json::Value DanteService::mdns_browse() {
         json::Value o = json::Value::object();
         o["instanceName"] = s.instance_name;
         o["service"] = s.service;
+        o["host"] = s.host;
         o["ip"] = s.ip;
         o["port"] = s.port;
+        o["interfaceName"] = s.interface_name;
+        json::Value txt = json::Value::object();
+        for (const auto& [k, v] : s.txt) txt[k] = v;
+        o["txt"] = std::move(txt);
         svcs.push_back(std::move(o));
     }
     out["discoveredServices"] = std::move(svcs);
@@ -681,7 +660,6 @@ json::Value DanteService::mdns_browse() {
 
 json::Value DanteService::discover(const json::Value& body) {
     std::string iface = sanitize_iface(body.at_or_null("interfaceName").as_string_or("eth0"));
-    bool avahi = platform::command_exists("avahi-browse");
     bool ptp4l = platform::command_exists("ptp4l");
     bool pw = platform::command_exists("pw-cli");
 
@@ -690,7 +668,8 @@ json::Value DanteService::discover(const json::Value& body) {
     std::map<std::string, std::pair<wire::DiscoveredMdnsService, std::string>> candidates;
     std::string mode = "sandbox";
 
-    auto dnssd = activator::dnssd_browse_services("_netaudio-arc._udp", 1000);
+    // Unico backend DNS-SD: core mDNSResponder 379.27.1 embedded in-process.
+    const auto dnssd = activator::dnssd_browse_services("_netaudio-arc._udp", 1000);
     if (dnssd.supported) {
         mode = "live";
         for (const auto& s : dnssd.services) {
@@ -698,37 +677,8 @@ json::Value DanteService::discover(const json::Value& body) {
                 candidates[s.ip] = {s, "mdns-dnssd"};
             }
         }
-        notes.push_back(dnssd.note);
     }
-
-    if (avahi) {
-        bool ok = false;
-        std::string raw = platform::run_command_capture("avahi-browse", {"-rt", "-p", "_netaudio-arc._udp"}, 3000, &ok);
-        if (ok) {
-            mode = "live";
-            auto parsed = wire::parse_avahi_browse_output(raw);
-            for (const auto& s : parsed) {
-                if (wire::is_allowed_dante_target_ip(s.ip) && !candidates.count(s.ip)) {
-                    candidates[s.ip] = {s, "avahi"};
-                }
-            }
-        }
-    } else if (!dnssd.supported) {
-        notes.push_back(platform::format_missing_host_tool_note("avahi"));
-    }
-
-    auto raw_mdns = browse_mdns_raw("_netaudio-arc._udp.local", 1100);
-    packets.push_back(packet_trace_to_json(make_packet_trace(
-        "TX", "mDNS", 5353, "224.0.0.251:5353", "PTR_QUERY", raw_mdns.query_bytes,
-        "Query mDNS PTR _netaudio-arc._udp.local"
-    )));
-    if (raw_mdns.status == "ok") mode = "live";
-    for (const auto& s : raw_mdns.services) {
-        if (wire::is_allowed_dante_target_ip(s.ip) && !candidates.count(s.ip)) {
-            candidates[s.ip] = {s, "mdns-raw"};
-        }
-    }
-    notes.push_back(raw_mdns.note);
+    notes.push_back(dnssd.note);
 
     json::Value devs = json::Value::array();
     for (const auto& [ip, entry] : candidates) {
@@ -743,7 +693,9 @@ json::Value DanteService::discover(const json::Value& body) {
     out["mode"] = mode;
     out["timestamp"] = platform::iso_timestamp_now();
     out["interfaceUsed"] = iface;
-    out["avahiAvailable"] = avahi;
+    // Legacy key kept for frontend compatibility: embedded mDNSResponder substitutes host Avahi.
+    out["avahiAvailable"] = dnssd.supported;
+    out["dnssdBackend"] = "mdnsresponder-embedded";
     out["ptp4lAvailable"] = ptp4l;
     out["pipewireAvailable"] = pw;
     out["discoveredCount"] = static_cast<int>(devs.as_array().size());
@@ -766,6 +718,13 @@ std::pair<int, json::Value> DanteService::subnet_scan(const json::Value& body) {
     uint16_t conmon_port = clamp_port(body.at_or_null("conmonPort"), 8700);
     int timeout_ms = std::clamp(static_cast<int>(body.at_or_null("timeoutMs").as_int(220)), 80, 1000);
     bool include_unresponsive = body.at_or_null("includeUnresponsive").as_bool(false);
+    std::string seq_error;
+    const uint16_t base_seq = random_seq(&seq_error);
+    if (base_seq == 0) {
+        json::Value e = json::Value::object();
+        e["error"] = seq_error;
+        return {503, std::move(e)};
+    }
 
     int64_t started_ms = platform::epoch_ms_now();
     std::vector<scanner::SubnetDiscoveryRecord> results;
@@ -776,12 +735,15 @@ std::pair<int, json::Value> DanteService::subnet_scan(const json::Value& body) {
     std::vector<std::thread> workers;
     workers.reserve(workers_count);
     for (size_t w = 0; w < workers_count; ++w) {
-        workers.emplace_back([&]() {
+        workers.emplace_back([&, w]() {
+            uint16_t worker_seq = random_seq();
+            if (worker_seq == 0) worker_seq = static_cast<uint16_t>(base_seq + w);
+            if (worker_seq == 0) worker_seq = 1;
             while (true) {
                 size_t idx = next_idx.fetch_add(1);
                 if (idx >= expanded.targets.size()) break;
                 const std::string& ip = expanded.targets[idx];
-                auto frame = wire::encode_arc_get_device_name(random_seq());
+                auto frame = wire::encode_arc_get_device_name(worker_seq);
                 auto ex = activator_udp_exchange(ip, port, frame, timeout_ms);
                 std::string now_iso = platform::iso_timestamp_now();
 
@@ -798,14 +760,14 @@ std::pair<int, json::Value> DanteService::subnet_scan(const json::Value& body) {
                         rec.arc_port = port;
                         rec.last_seen_at = now_iso;
                         if (is_ack) {
-                            auto cnt = activator_udp_exchange(ip, port, wire::encode_arc_get_channel_count(random_seq()), std::min(350, timeout_ms));
+                            auto cnt = activator_udp_exchange(ip, port, wire::encode_arc_get_channel_count(static_cast<uint16_t>(worker_seq + 1)), std::min(350, timeout_ms));
                             if (cnt.status == net::ExchangeResult::Status::Reply) {
                                 if (auto c = wire::decode_arc_channel_count_reply(cnt.rx_bytes)) {
                                     rec.tx_count = c->first;
                                     rec.rx_count = c->second;
                                 }
                             }
-                            auto cm = activator_udp_exchange(ip, conmon_port, wire::encode_conmon_telemetry_request(random_seq()), 200);
+                            auto cm = activator_udp_exchange(ip, conmon_port, wire::encode_conmon_telemetry_request(static_cast<uint16_t>(worker_seq + 2)), 200);
                             rec.conmon_online = (cm.status == net::ExchangeResult::Status::Reply &&
                                                  wire::decode_conmon_telemetry_reply(cm.rx_bytes).has_value());
                             rec.detail = rec.conmon_online.value_or(false) ? "Risposta ARC ACK · ConMon attivo" : "Risposta ARC ACK";
@@ -906,7 +868,13 @@ std::pair<int, json::Value> DanteService::telemetry(const json::Value& body) {
     }
     uint16_t port = clamp_port(body.at_or_null("port"), 8700);
     int timeout_ms = clamp_timeout(body.at_or_null("timeoutMs"), 550);
-    auto frame = wire::encode_conmon_telemetry_request(random_seq());
+    std::string seq_error;
+    const uint16_t seq = random_seq(&seq_error);    if (seq == 0) {
+        json::Value e = json::Value::object();
+        e["error"] = seq_error;
+        return {503, std::move(e)};
+    }
+    auto frame = wire::encode_conmon_telemetry_request(seq);
     auto res = activator_udp_exchange(ip, port, frame, timeout_ms);
 
     json::Value out = json::Value::object();
@@ -942,7 +910,18 @@ std::pair<int, json::Value> DanteService::arc_send(const json::Value& body) {
     }
     uint16_t port = clamp_port(body.at_or_null("port"), 4440);
     int timeout_ms = clamp_timeout(body.at_or_null("timeoutMs"), 800);
-    uint16_t seq = body.contains("sequenceId") ? static_cast<uint16_t>(body.at_or_null("sequenceId").as_int(1) & 0xffff) : random_seq();
+    uint16_t seq = 0;
+    if (body.contains("sequenceId")) {
+        seq = static_cast<uint16_t>(body.at_or_null("sequenceId").as_int(1) & 0xffff);
+    } else {
+        std::string seq_error;
+        seq = random_seq(&seq_error);
+        if (seq == 0) {
+            json::Value e = json::Value::object();
+            e["error"] = seq_error;
+            return {503, std::move(e)};
+        }
+    }
 
     const auto* cmd = body.find("command");
     if (!cmd || !cmd->is_object()) {

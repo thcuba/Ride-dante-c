@@ -351,25 +351,25 @@ ParseResult parse_builtin(std::string_view input) {
 }
 
 std::string active_parser_backend() {
-    auto res = activator::jansson_validate_json("null");
-    return res.backend;
+    // jansson validates + normalizes (rejecting duplicate keys), jsoncpp round-trips, then the typed AST is built.
+    const auto jansson_probe = activator::jansson_validate_json("null");
+    const auto jsoncpp_probe = activator::jsoncpp_roundtrip_json(jansson_probe.ok ? jansson_probe.normalized : "null");
+    if (!jansson_probe.ok) return jansson_probe.backend + "-error";
+    if (!jsoncpp_probe.ok) return jansson_probe.backend + "+" + jsoncpp_probe.backend + "-error";
+    return jansson_probe.backend + "+" + jsoncpp_probe.backend;
 }
 
 ParseResult parse(std::string_view input) {
-    std::string raw(input);
-#ifdef DANTE_HAVE_JSONCPP
-    auto check = activator::jsoncpp_roundtrip_json(raw);
-    if (!check.ok) {
-        return {false, nullptr, check.error};
+    const std::string raw(input);
+    const auto validated = activator::jansson_validate_json(raw);
+    if (!validated.ok) {
+        return {false, nullptr, "jansson: " + validated.error};
     }
-    return parse_builtin(check.normalized);
-#else
-    auto check = activator::jansson_validate_json(raw);
-    if (!check.ok) {
-        return {false, nullptr, check.error};
+    const auto roundtripped = activator::jsoncpp_roundtrip_json(validated.normalized);
+    if (!roundtripped.ok) {
+        return {false, nullptr, "jsoncpp: " + roundtripped.error};
     }
-    return parse_builtin(check.normalized);
-#endif
+    return parse_builtin(roundtripped.normalized);
 }
 
 } // namespace dante::json

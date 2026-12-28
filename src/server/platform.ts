@@ -62,7 +62,7 @@ export function formatMissingHostToolNotes(
   if (isWindowsPlatform(platform)) {
     switch (tool) {
       case 'avahi':
-        return 'Discovery Avahi non applicabile su Windows: verrà usata la query multicast mDNS raw RFC-6762 su 224.0.0.251:5353.';
+        return 'Avahi non applicabile su Windows: il server Node usa la query multicast mDNS raw RFC-6762 su 224.0.0.251:5353, mentre il controller C++ usa il core mDNSResponder embedded in-process.';
       case 'ptp4l':
         return 'linuxptp (ptp4l) è disponibile solo su Linux: su Windows il monitoraggio clock avviene via protocollo PTP/ConMon dei dispositivi Dante.';
       case 'pipewire':
@@ -72,7 +72,7 @@ export function formatMissingHostToolNotes(
 
   switch (tool) {
     case 'avahi':
-      return 'Pacchetto avahi-utils non installato su questo host Linux: installare con "sudo apt install avahi-utils" oppure usare la query mDNS raw in Packet Inspector.';
+      return 'Pacchetto avahi-utils non installato: il server Node usa la query multicast mDNS raw RFC-6762 (224.0.0.251:5353), mentre il controller C++ usa il core mDNSResponder embedded (nessun pacchetto avahi-utils richiesto).';
     case 'ptp4l':
       return 'Pacchetto linuxptp (ptp4l) non trovato: installare con "sudo apt install linuxptp" per sincronizzazione PTP hardware.';
     case 'pipewire':

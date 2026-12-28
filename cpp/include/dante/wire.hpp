@@ -142,8 +142,6 @@ std::optional<ConMonTelemetryData> decode_conmon_telemetry_reply(const std::vect
 
 // mDNS codecs
 std::vector<uint8_t> build_mdns_ptr_query_bytes(const std::string& service_name);
-std::vector<DiscoveredMdnsService> parse_avahi_browse_output(const std::string& stdout_text);
-std::vector<DiscoveredMdnsService> parse_mdns_response_bytes(const std::vector<uint8_t>& bytes);
 
 // Helper
 std::string read_null_terminated(const uint8_t* data, size_t len, size_t offset);

@@ -55,8 +55,9 @@ interface SubnetDiscoveryViewProps {
 
 const ORIGIN_LABELS: Record<SubnetDiscoveryRecord['discoveredVia'], string> = {
   'subnet-arc': 'UDP ARC',
-  avahi: 'Avahi mDNS',
+  avahi: 'Avahi (legacy)',
   'mdns-raw': 'mDNS Raw',
+  'mdns-dnssd': 'mDNSResponder embedded',
 };
 
 function renderStatusCell(record: SubnetDiscoveryRecord) {
@@ -405,7 +406,7 @@ export function SubnetDiscoveryView({
                 onChange={(e) => setIncludeMdns(e.target.checked)}
                 className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-cyan-700 focus:ring-cyan-600"
               />
-              Include mDNS (Avahi / 224.0.0.251)
+              Include mDNS (mDNSResponder embedded / 224.0.0.251)
             </label>
             <label className="inline-flex items-center gap-2 cursor-pointer select-none">
               <input

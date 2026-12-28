@@ -173,17 +173,16 @@ elif command -v dnf >/dev/null 2>&1; then
 elif command -v pacman >/dev/null 2>&1; then
   PKG_MGR="pacman"
 else
-  warn "Package manager non riconosciuto (${DISTRO_NAME}). Installa manualmente: avahi, linuxptp, pipewire, wireplumber, alsa-utils, iproute2."
+  warn "Package manager non riconosciuto (${DISTRO_NAME}). Installa manualmente: linuxptp, pipewire, wireplumber, alsa-utils, iproute2."
 fi
 
-# 2. Installazione pacchetti di sistema Linux (mDNS/Avahi, PTPv2, PipeWire, ALSA)
+# 2. Installazione pacchetti di sistema Linux (PTPv2, PipeWire, ALSA).
+#    Nessun pacchetto Avahi: la discovery mDNS Dante e' gestita in-process dal core
+#    mDNSResponder 379.27.1 embedded del controller C++ e dalla query raw UDP 5353.
 if [[ "${PKG_MGR}" == "apt" ]]; then
   log "Rilevato ${DISTRO_NAME} (apt-get). Installazione pacchetti audio e rete..."
   run_privileged apt-get update
   run_privileged apt-get install -y --no-install-recommends \
-    avahi-daemon \
-    avahi-utils \
-    libnss-mdns \
     linuxptp \
     pipewire \
     pipewire-pulse \
@@ -201,9 +200,6 @@ if [[ "${PKG_MGR}" == "apt" ]]; then
 elif [[ "${PKG_MGR}" == "dnf" ]]; then
   log "Rilevato ${DISTRO_NAME} (dnf). Installazione pacchetti audio e rete..."
   run_privileged dnf install -y \
-    avahi \
-    avahi-tools \
-    nss-mdns \
     linuxptp \
     pipewire \
     pipewire-pulseaudio \
@@ -221,8 +217,6 @@ elif [[ "${PKG_MGR}" == "dnf" ]]; then
 elif [[ "${PKG_MGR}" == "pacman" ]]; then
   log "Rilevato ${DISTRO_NAME} (pacman). Installazione pacchetti audio e rete..."
   run_privileged pacman -Sy --needed --noconfirm \
-    avahi \
-    nss-mdns \
     linuxptp \
     pipewire \
     pipewire-pulse \
@@ -255,13 +249,10 @@ else
   fi
 fi
 
-# 4. Abilita Avahi per discovery mDNS Dante
-if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
-  log "Abilitazione e avvio avahi-daemon..."
-  run_privileged systemctl enable --now avahi-daemon || warn "Impossibile avviare avahi-daemon automaticamente."
-else
-  warn "systemd non attivo in questo ambiente: avahi-daemon non avviato automaticamente."
-fi
+# 4. Discovery mDNS Dante: nessun avahi-daemon richiesto.
+#    - Controller C++: core Apple mDNSResponder 379.27.1 embedded in-process (statico).
+#    - Server Node legacy: query multicast raw RFC-6762 su 224.0.0.251:5353.
+log "Discovery mDNS: nessun avahi-daemon richiesto (mDNSResponder 379.27.1 embedded nel controller C++; raw UDP 5353 nel server Node)."
 
 # 5. Configurazione /etc/linuxptp/aes67.cfg
 PTP_TEMPLATE="${APP_DIR}/deploy/aes67-ptp4l.cfg.template"
@@ -375,7 +366,7 @@ Comandi utili:
   Avvio manuale:       npm run start
   Sviluppo:            npm run dev
   PTPv2 AES67:         sudo ptp4l -i ${IFACE} -f /etc/linuxptp/aes67.cfg -m
-  Discovery Dante:     avahi-browse -r -t _netaudio-arc._udp
+  Discovery Dante:     make -C cpp deps && make -C cpp && ./cpp/build/dante_control_linux --discover
   Riavvio PipeWire:    systemctl --user restart pipewire pipewire-pulse wireplumber
   Test locale app:     npx --yes tsx scripts/virtual-dante-network.ts
 EOF

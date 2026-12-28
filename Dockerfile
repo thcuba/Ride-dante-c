@@ -5,10 +5,12 @@ ENV DEBIAN_FRONTEND=noninteractive \
     DANTE_NO_SELF_UPDATE=1 \
     PORT=3000
 
-# Solo dipendenze effettivamente usate dal container non privilegiato (avahi-browse in sola lettura).
+# Nessun pacchetto di rete aggiuntivo: la discovery mDNS del server Node usa la query
+# multicast raw RFC-6762 su 224.0.0.251:5353 (nessun avahi-daemon/avahi-browse richiesto);
+# il controller C++ usa il core mDNSResponder 379.27.1 embedded in-process.
 # ptp4l, PipeWire, WirePlumber, ALSA e iproute2 vanno eseguiti sull'host Linux.
+# ca-certificates resta per eventuali download HTTPS (update/curl) del processo Node.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    avahi-utils \
     ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 

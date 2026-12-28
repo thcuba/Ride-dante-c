@@ -75,3 +75,64 @@ jobs:
           $issPath = (Resolve-Path 'deploy/windows/dante-control.iss').Path
           $iss = Get-Content $issPath -Raw
           if ($iss -notmatch 'OutputBaseFilename=' -or $iss -notmatch 'start-dante-control\.vbs') { throw 'File .iss non valido' }
+
+  cpp-activator:
+    name: C++20 CLI Dante Activator profile (Linux x86_64, 10 pinned modules)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Shell syntax check (C++ scripts)
+        shell: bash
+        run: |
+          bash -n cpp/scripts/build-activator-deps.sh
+          bash -n cpp/scripts/install-deps-debian.sh
+          bash -n scripts/install-linux-deps.sh
+
+      - name: Build prerequisites (compilers & tools only, no -dev packages)
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build perl tar curl ca-certificates
+
+      - name: Cache pinned dependency sources & static libraries
+        uses: actions/cache@v4
+        with:
+          path: cpp/build/.deps
+          key: dante-activator-deps-${{ runner.os }}-${{ hashFiles('cpp/scripts/build-activator-deps.sh', 'cpp/src/mdns_embedded_bridge.c', 'cpp/include/dante/mdns_embedded_bridge.h') }}
+          restore-keys: |
+            dante-activator-deps-${{ runner.os }}-
+
+      - name: Download, verify SHA-256 and build the 10 pinned modules
+        shell: bash
+        run: |
+          make -C cpp deps
+          make -C cpp deps-check
+
+      - name: Build C++ controller, virtual soundcard and tests
+        shell: bash
+        run: make -C cpp
+
+      - name: Run C++ test suite (modules, HTTP zlib negotiation, Asio UDP, embedded mDNSResponder)
+        shell: bash
+        run: make -C cpp test
+
+      - name: Activator modules report (must be 10/10 compiled-in, 0 fallbacks)
+        shell: bash
+        run: |
+          ./cpp/build/dante_control_linux --modules | tee /tmp/activator-modules.json
+          python3 - <<'PY'
+          import json
+          data = json.load(open('/tmp/activator-modules.json', encoding='utf-8'))
+          assert data.get('totalCount') == 10, data.get('totalCount')
+          assert data.get('compiledInCount') == 10, data.get('compiledInCount')
+          assert data.get('usedModules') == 10, data.get('usedModules')
+          for m in data.get('modules', []):
+              assert m.get('availability') == 'compiled-in', m
+              assert m.get('used') is True, m
+              assert m.get('versionMatch') is True, m
+          print('Activator modules OK:', data.get('profile'), [m['id'] for m in data['modules']])
+          PY

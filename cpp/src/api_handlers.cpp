@@ -565,7 +565,7 @@ void register_update_routes(
         }
 
         res["httpBackend"] = find_curl_backend_label();
-        res["note"] = "Usa ?online=1 per verificare l'ultima release su GitHub tramite libcurl.";
+        res["note"] = "Usa ?online=1 per verificare l'ultima release su GitHub tramite libcurl statico pinned.";
         return http::Response::json(200, res.dump());
     });
 
@@ -582,7 +582,7 @@ void register_update_routes(
         res["currentVersion"] = current;
         res["isDocker"] = update::is_docker_environment();
         res["releaseUrl"] = std::string("https://github.com/") + update::UPDATE_REPO + "/releases/latest";
-        res["error"] = "Installazione automatica non disponibile nella build C++ zero-dipendenze (scarica il pacchetto da GitHub Releases e ricompila con make/cmake).";
+        res["error"] = "Installazione automatica non disponibile nella build C++20 (dipendenze pinned in cpp/scripts/build-activator-deps.sh): scarica il pacchetto da GitHub Releases e ricompila con make/cmake.";
         return http::Response::json(501, res.dump());
     });
 }
