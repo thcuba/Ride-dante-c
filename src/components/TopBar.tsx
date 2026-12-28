@@ -14,6 +14,7 @@ const NAV_ITEMS: { id: AppTab; label: string }[] = [
   { id: 'discovery', label: 'Discovery' },
   { id: 'events', label: 'Events' },
   { id: 'linux_host', label: 'Linux Host' },
+  { id: 'system', label: 'Sistema' },
 ];
 
 export function TopBar({ activeTab, onSelectTab, onSavePreset }: TopBarProps) {

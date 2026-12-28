@@ -66,6 +66,11 @@ import {
   createUpdateService,
   readInstalledVersion,
 } from './src/server/update.ts';
+import {
+  attachLiveWebSocket,
+  createSystemRouter,
+  type LiveWsHub,
+} from './src/server/systemRoutes.ts';
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -102,6 +107,8 @@ const updateService = createUpdateService({
   },
 });
 app.use('/api/update', createUpdateRouter(updateService));
+let liveWsHub: LiveWsHub | null = null;
+app.use('/api', createSystemRouter({ sendArcExchange }, () => liveWsHub));
 
 interface PresetRecord {
   id: string;
@@ -1513,11 +1520,13 @@ async function startServer() {
   }
 
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Dante Control Linux server listening on http://localhost:${PORT}`);
+    console.log(`Dante Control Linux server listening on http://localhost:${PORT} (ws: /ws/live)`);
   });
+  liveWsHub = attachLiveWebSocket(httpServer);
   controllerHttpServer = httpServer;
 
   const gracefulExit = () => {
+    liveWsHub?.close();
     httpServer.close(() => process.exit(0));
     httpServer.closeAllConnections?.();
   };

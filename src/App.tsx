@@ -24,6 +24,9 @@ const EventsView = lazy(() =>
 const LinuxHostView = lazy(() =>
   import('./components/LinuxHostView').then((m) => ({ default: m.LinuxHostView }))
 );
+const SystemHubView = lazy(() =>
+  import('./components/SystemHubView').then((m) => ({ default: m.SystemHubView }))
+);
 const DeviceViewModal = lazy(() =>
   import('./components/DeviceViewModal').then((m) => ({ default: m.DeviceViewModal }))
 );
@@ -1474,6 +1477,19 @@ export default function App() {
               onMergeDevices={mergeDiscoveredDevices}
               onSyncDeviceByIp={handleSyncSingleDevice}
               onLogLinuxEvent={(msg, sev = 'info') => addEvent('Linux Host', 'Linux', msg, sev)}
+            />
+          )}
+
+          {activeTab === 'system' && (
+            <SystemHubView
+              devices={devices}
+              onImportXmlText={(xml, label) => {
+                handleImportXmlText(xml);
+                if (label) {
+                  addEvent('Backup Compresso', 'Preset', `Preset verificato SHA-256 importato: ${label}`, 'info');
+                }
+              }}
+              onNotify={showToast}
             />
           )}
         </Suspense>

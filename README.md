@@ -2,8 +2,6 @@
 
 Web interface and Node.js/Linux backend inspired by **Dante Controller**, designed to configure and diagnose **Dante** audio networks (ARC `UDP 4440`, ConMon `UDP 8700`, mDNS/DNS-SD `UDP 5353`). The repository also ships a **C++20 backend** (`cpp/`) built on the same 10 open-source modules listed by Audinate for **CLI Dante Activator (Linux x86_64)** (see [C++20 Activator Backend](#c20-activator-backend-cpp)). The repository also hosts an independent, standalone **AES67 Virtual Soundcard** module (`packages/virtual-soundcard/`, port `3001`) that interoperates with the controller over real UDP (`ARC` / `ConMon`) when its bridge is enabled.
 
-> **No demo mode:** the application starts empty and operates exclusively on real UDP sockets, XML presets, or devices that are explicitly discovered or added.
-
 ---
 
 ## Key Features

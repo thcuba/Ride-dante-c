@@ -9,6 +9,7 @@
 
 #include "dante/activator_modules.hpp"
 #include "dante/api_handlers.hpp"
+#include "dante/audio_bridge.hpp"
 #include "dante/dante_service.hpp"
 #include "dante/http_server.hpp"
 #include "dante/json.hpp"
@@ -178,8 +179,10 @@ int main(int argc, char* argv[]) {
     std::signal(SIGINT, signal_handler);
     std::signal(SIGTERM, signal_handler);
 
+    dante::audio_bridge::AudioBridgeManager audio_bridge;
     dante::http::HttpServer server;
-    dante::api::register_controller_routes(server, controller);
+    server.enable_websocket("/ws/live");
+    dante::api::register_controller_routes(server, controller, &audio_bridge);
     dante::api::register_update_routes(server, app_version, cwd, "/api/update");
     server.set_static_dir(detect_static_dir(static_dir));
 
@@ -189,14 +192,35 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    std::thread ws_thread([&]() {
+        uint64_t seq = 0;
+        while (!g_shutdown.load()) {
+            for (int i = 0; i < 20 && !g_shutdown.load(); ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            if (g_shutdown.load()) break;
+            if (server.ws_client_count("/ws/live") == 0) continue;
+
+            dante::json::Value msg = dante::json::Value::object();
+            msg["type"] = "telemetry";
+            msg["seq"] = static_cast<int64_t>(++seq);
+            msg["timestamp"] = dante::platform::iso_timestamp_now();
+            msg["wsClients"] = static_cast<int64_t>(server.ws_client_count("/ws/live"));
+            msg["audioBridge"] = audio_bridge.status_json();
+            msg["activatorModules"] = dante::activator::modules_summary_json();
+            server.broadcast_ws("/ws/live", msg.dump());
+        }
+    });
+
     std::cout << "[dante_control_linux] Backend C++20 attivo su http://" << host << ":" << server.port()
-              << " (data: " << data_dir << ")\n" << std::flush;
+              << " (ws: /ws/live, data: " << data_dir << ")\n" << std::flush;
 
     while (!g_shutdown.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
     std::cout << "[dante_control_linux] Arresto pulito...\n" << std::flush;
+    if (ws_thread.joinable()) ws_thread.join();
     server.stop();
     return 0;
 }

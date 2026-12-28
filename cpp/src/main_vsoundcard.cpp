@@ -8,6 +8,7 @@
 #include <thread>
 
 #include "dante/api_handlers.hpp"
+#include "dante/audio_bridge.hpp"
 #include "dante/http_server.hpp"
 #include "dante/json.hpp"
 #include "dante/update.hpp"
@@ -98,7 +99,9 @@ int main(int argc, char* argv[]) {
     std::signal(SIGTERM, signal_handler);
 
     dante::vsoundcard::VirtualSoundcardManager manager;
+    dante::audio_bridge::AudioBridgeManager audio_bridge;
     dante::http::HttpServer server;
+    server.enable_websocket("/ws/live");
 
     server.route("GET", "/api/health", [app_version](const dante::http::Request&) {
         dante::json::Value res = dante::json::Value::object();
@@ -106,6 +109,17 @@ int main(int argc, char* argv[]) {
         res["service"] = "aes67-vsoundcard-cpp";
         res["appVersion"] = app_version;
         return dante::http::Response::json(200, res.dump());
+    });
+
+    server.route("GET", "/api/vsoundcard/audio-bridge", [&audio_bridge](const dante::http::Request&) {
+        return dante::http::Response::json(200, audio_bridge.status_json().dump());
+    });
+    server.route("POST", "/api/vsoundcard/audio-bridge/apply", [&audio_bridge](const dante::http::Request&) {
+        auto res = audio_bridge.apply_bridge();
+        return dante::http::Response::json(res.at_or_null("ok").as_bool() ? 200 : 500, res.dump());
+    });
+    server.route("POST", "/api/vsoundcard/audio-bridge/stop", [&audio_bridge](const dante::http::Request&) {
+        return dante::http::Response::json(200, audio_bridge.stop_bridge().dump());
     });
 
     dante::api::register_vsoundcard_routes(server, manager, app_version, "/api/vsoundcard");
