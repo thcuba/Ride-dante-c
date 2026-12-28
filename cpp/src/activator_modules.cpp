@@ -235,8 +235,12 @@ std::vector<ActivatorModuleStatus> inspect_modules() {
         "https://archives.boost.io/release/1.83.0/source/boost_1_83_0.tar.gz");
 
     // 3. cURL (strict HTTPS client, statically linked to pinned OpenSSL + zlib)
+    // curl_version() is the full banner ("libcurl/8.8.0 OpenSSL/... zlib/...");
+    // the module version is the bare release reported by curl_version_info().
+    const curl_version_info_data* curl_info = curl_version_info(CURLVERSION_NOW);
+    const std::string curl_detected = (curl_info && curl_info->version) ? trim_copy(curl_info->version) : std::string();
     add("curl", "cURL", "8.8.0", "curl", "Client HTTP/HTTPS per attivazioni e check aggiornamenti", "libcurl4-openssl-dev",
-        trim_copy(curl_version() ? curl_version() : ""),
+        curl_detected,
         "libcurl-static",
         "77c0e1cd35ab5b45b659645a93b46d660224d0024f1185e8a95cdb27ae3d787d",
         "https://github.com/curl/curl/releases/download/curl-8_8_0/curl-8.8.0.tar.gz");
@@ -467,7 +471,8 @@ JsonCheckResult jansson_validate_json(const std::string& raw_json) {
         res.error = err.text;
         return res;
     }
-    char* dumped = json_dumps(root, JSON_COMPACT | JSON_SORT_KEYS | JSON_ENSURE_ASCII);
+    // JSON_ENCODE_ANY is required because jansson only dumps arrays/objects by default.
+    char* dumped = json_dumps(root, JSON_COMPACT | JSON_SORT_KEYS | JSON_ENSURE_ASCII | JSON_ENCODE_ANY);
     json_decref(root);
     if (!dumped) {
         res.error = "jansson: serializzazione JSON fallita.";
@@ -479,9 +484,39 @@ JsonCheckResult jansson_validate_json(const std::string& raw_json) {
     return res;
 }
 
+bool contains_json_comment(const std::string& raw_json) {
+    bool in_string = false;
+    bool escaped = false;
+    for (size_t i = 0; i < raw_json.size(); ++i) {
+        const char c = raw_json[i];
+        if (in_string) {
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                in_string = false;
+            }
+            continue;
+        }
+        if (c == '"') {
+            in_string = true;
+        } else if (c == '/' && i + 1 < raw_json.size() && (raw_json[i + 1] == '/' || raw_json[i + 1] == '*')) {
+            return true;
+        }
+    }
+    return false;
+}
+
 JsonCheckResult jsoncpp_roundtrip_json(const std::string& raw_json) {
     JsonCheckResult res;
     res.backend = "jsoncpp";
+    // JsonCpp 1.9.5 always tokenizes // and /* */ comments and skips them in
+    // several places even with allowComments=false, so strictness is enforced here.
+    if (contains_json_comment(raw_json)) {
+        res.error = "commenti non ammessi in JSON strict";
+        return res;
+    }
     Json::CharReaderBuilder rb;
     rb["allowComments"] = false;
     rb["allowTrailingCommas"] = false;
