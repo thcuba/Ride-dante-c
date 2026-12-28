@@ -410,6 +410,15 @@ build_mdnsresponder() {
     objfile="$obj/$(basename "$rel" .c).o"
     cc -std=gnu11 -c "$src/$rel" -o "$objfile" "${cflags[@]}"
   done
+  # DNSDigest.c bundles a private MD5 implementation (MD5_Init/Update/Final/
+  # md5_block_*) for DNS TSIG digests. Those generic symbols collide with the
+  # ones exported by the pinned OpenSSL libcrypto.a that this project links
+  # statically as well, so the pinned source is compiled unchanged and only the
+  # object's exported MD5 symbols are localized (hidden) in the archive.
+  objcopy --localize-symbol=MD5_Init --localize-symbol=MD5_Update \
+    --localize-symbol=MD5_Final --localize-symbol=MD5_Transform \
+    --localize-symbol=md5_block_host_order --localize-symbol=md5_block_data_order \
+    "$obj/DNSDigest.o"
   # In-repo C bridge (defines ProgramName and the single mDNS instance).
   cc -std=gnu11 -O2 -fPIC -I"$CPP_DIR/include" -I"$src/mDNSCore" -I"$src/mDNSShared" -I"$src/mDNSPosix" "${cflags[@]}" -c "$bridge" -o "$obj/mdns_embedded_bridge.o"
   mkdir -p "$PREFIX/lib" "$PREFIX/include/mdnsresponder"
