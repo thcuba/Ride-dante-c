@@ -74,6 +74,7 @@ CORE_SRCS := \
 	src/engine.cpp \
 	src/update.cpp \
 	src/activator_modules.cpp \
+	src/audio_bridge.cpp \
 	src/aes67_engine.cpp \
 	src/vsoundcard_service.cpp \
 	src/dante_service.cpp \

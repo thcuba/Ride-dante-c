@@ -7,13 +7,22 @@
 
 #include "dante/activator_modules.hpp"
 #include "dante/aes67_engine.hpp"
+#include "dante/audio_bridge.hpp"
 #include "dante/engine.hpp"
+#include "dante/http_server.hpp"
 #include "dante/json.hpp"
 #include "dante/subnet_scanner.hpp"
 #include "dante/udp_socket.hpp"
 #include "dante/update.hpp"
 #include "dante/vsoundcard_service.hpp"
 #include "dante/wire.hpp"
+
+#ifndef _WIN32
+#  include <arpa/inet.h>
+#  include <netinet/in.h>
+#  include <sys/socket.h>
+#  include <unistd.h>
+#endif
 
 namespace {
 
@@ -410,6 +419,119 @@ void test_activator_modules() {
     check(!boost_backend_info().empty(), "boost backend info non-empty");
 }
 
+void test_audio_bridge() {
+    using namespace dante::audio_bridge;
+    check(validate_and_sanitize_name("Studio;rm -rf /", "Fallback") == "Studiorm-rf",
+          "audio_bridge sanitizes shell chars from node name");
+
+    BridgeConfig cfg;
+    cfg.node_name = "TestVSC";
+    cfg.interface_name = "eth0";
+    cfg.tx_multicast_ip = "239.69.2.1";
+    cfg.rx_multicast_ip = "239.69.2.2";
+    cfg.sample_rate = 48000;
+    cfg.quantum_samples = 128;
+    cfg.encoding = "L24";
+
+    std::string pw = generate_pipewire_dropin_config(cfg);
+    check(pw.find("libpipewire-module-rtp-sink") != std::string::npos, "PipeWire config has rtp-sink");
+    check(pw.find("libpipewire-module-rtp-source") != std::string::npos, "PipeWire config has rtp-source");
+    check(pw.find("S24BE") != std::string::npos, "PipeWire config maps L24 -> S24BE");
+
+    std::string jk = generate_jack_startup_command(cfg);
+    check(jk.find("jackd -d dummy -r 48000 -p 128") != std::string::npos, "JACK script includes rate and quantum");
+
+    std::string win = generate_windows_bridge_notes(cfg);
+    check(win.find("Windows WASAPI") != std::string::npos, "Windows profile includes WASAPI");
+
+    AudioBridgeManager mgr;
+    dante::json::Value bad_ip = dante::json::Value::object();
+    bad_ip["txMulticastIp"] = "169.254.169.254";
+    check(!mgr.update_config(bad_ip).first, "audio_bridge rejects cloud metadata IP");
+
+    dante::json::Value bad_sr = dante::json::Value::object();
+    bad_sr["sampleRate"] = 12345;
+    check(!mgr.update_config(bad_sr).first, "audio_bridge rejects invalid sample rate");
+
+    dante::json::Value good = dante::json::Value::object();
+    good["backend"] = "jack";
+    good["sampleRate"] = 96000;
+    good["quantumSamples"] = 64;
+    check(mgr.update_config(good).first, "audio_bridge accepts valid JACK 96kHz/64 config");
+
+    auto st = mgr.status_json();
+    check(st.at_or_null("config").at_or_null("backend").as_string() == "jack", "status_json reflects JACK backend");
+    check(st.at_or_null("estimatedLatencyMs").as_double() > 0.0, "status_json reports positive latency estimate");
+}
+
+void test_live_websocket() {
+#ifndef _WIN32
+    dante::http::HttpServer server;
+    server.enable_websocket("/ws/live");
+    std::string err;
+    check(server.listen("127.0.0.1", 0, &err), "WS test HttpServer listens on ephemeral port");
+    uint16_t port = server.port();
+
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    check(fd >= 0, "WS test TCP client socket created");
+    if (fd >= 0) {
+        struct timeval tv {};
+        tv.tv_sec = 2;
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(port);
+        ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+        bool connected = (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+        check(connected, "WS test TCP connected");
+
+        if (connected) {
+            std::string req =
+                "GET /ws/live HTTP/1.1\r\n"
+                "Host: 127.0.0.1\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                "Sec-WebSocket-Version: 13\r\n\r\n";
+            ssize_t w = ::send(fd, req.data(), req.size(), 0);
+            check(w == static_cast<ssize_t>(req.size()), "WS upgrade request sent");
+
+            char buf[1024]{};
+            ssize_t r = ::recv(fd, buf, sizeof(buf) - 1, 0);
+            std::string hs = (r > 0) ? std::string(buf, static_cast<size_t>(r)) : "";
+            check(hs.find("101 Switching Protocols") != std::string::npos, "WS handshake returned 101");
+            check(hs.find("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") != std::string::npos, "WS handshake accept key valid");
+
+            // Give server thread a moment to register client
+            for (int i = 0; i < 20 && server.ws_client_count("/ws/live") == 0; ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            }
+            check(server.ws_client_count("/ws/live") == 1, "WS server registered 1 client");
+
+            const std::string payload = R"({"type":"telemetry","ok":true})";
+            server.broadcast_ws("/ws/live", payload);
+
+            uint8_t fbuf[256]{};
+            ssize_t fr = ::recv(fd, fbuf, sizeof(fbuf), 0);
+            check(fr >= static_cast<ssize_t>(2 + payload.size()), "WS received broadcast frame");
+            if (fr >= static_cast<ssize_t>(2 + payload.size())) {
+                check(fbuf[0] == 0x81, "WS frame is FIN+Text opcode 0x81");
+                check(fbuf[1] == payload.size(), "WS frame length matches payload");
+                std::string got(reinterpret_cast<const char*>(fbuf + 2), payload.size());
+                check(got == payload, "WS broadcast payload exact match");
+            }
+
+            // Send masked Close frame (opcode 0x8)
+            uint8_t close_frame[6] = {0x88, 0x80, 0x11, 0x22, 0x33, 0x44};
+            ::send(fd, close_frame, sizeof(close_frame), 0);
+        }
+        ::close(fd);
+    }
+    server.stop();
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -421,6 +543,8 @@ int main() {
     test_aes67_engine();
     test_live_udp_loopback();
     test_activator_modules();
+    test_audio_bridge();
+    test_live_websocket();
 
     std::cout << "Risultati test C++20: " << g_passed << " passati, " << g_failed << " falliti.\n";
     return g_failed == 0 ? 0 : 1;

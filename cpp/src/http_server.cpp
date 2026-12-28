@@ -30,6 +30,7 @@
    inline int close_sock(sock_t s) { return ::close(s); }
 #endif
 
+#include "dante/activator_modules.hpp"
 #include "dante/json.hpp"
 #include "dante/udp_socket.hpp"
 
@@ -247,6 +248,79 @@ void HttpServer::set_static_dir(const std::string& dir) {
     static_dir_ = dir;
 }
 
+void HttpServer::enable_websocket(const std::string& path) {
+    std::lock_guard<std::mutex> lk(ws_mu_);
+    ws_paths_.insert(path);
+}
+
+bool HttpServer::send_ws_frame(uintptr_t fd_val, uint8_t opcode, const std::string& payload) {
+    sock_t fd = static_cast<sock_t>(fd_val);
+    if (fd == BAD_SOCK) return false;
+
+    std::string frame;
+    frame.reserve(payload.size() + 10);
+    frame.push_back(static_cast<char>(0x80 | (opcode & 0x0F))); // FIN=1
+
+    size_t len = payload.size();
+    if (len < 126) {
+        frame.push_back(static_cast<char>(len));
+    } else if (len <= 0xFFFF) {
+        frame.push_back(static_cast<char>(126));
+        frame.push_back(static_cast<char>((len >> 8) & 0xFF));
+        frame.push_back(static_cast<char>(len & 0xFF));
+    } else {
+        frame.push_back(static_cast<char>(127));
+        uint64_t len64 = static_cast<uint64_t>(len);
+        for (int shift = 56; shift >= 0; shift -= 8) {
+            frame.push_back(static_cast<char>((len64 >> shift) & 0xFF));
+        }
+    }
+    frame.append(payload);
+
+    size_t sent = 0;
+    while (sent < frame.size()) {
+#ifdef _WIN32
+        int n = ::send(fd, frame.data() + sent, static_cast<int>(frame.size() - sent), 0);
+#else
+        ssize_t n = ::send(fd, frame.data() + sent, frame.size() - sent, MSG_NOSIGNAL);
+#endif
+        if (n <= 0) return false;
+        sent += static_cast<size_t>(n);
+    }
+    return true;
+}
+
+void HttpServer::broadcast_ws(const std::string& path, const std::string& text_payload) {
+    std::lock_guard<std::mutex> lk(ws_mu_);
+    for (auto it = ws_clients_.begin(); it != ws_clients_.end(); ) {
+        if (!path.empty() && it->path != path) {
+            ++it;
+            continue;
+        }
+        if (!send_ws_frame(it->fd, 0x1, text_payload)) {
+            sock_t fd = static_cast<sock_t>(it->fd);
+#ifdef _WIN32
+            ::shutdown(fd, SD_BOTH);
+#else
+            ::shutdown(fd, SHUT_RDWR);
+#endif
+            it = ws_clients_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+size_t HttpServer::ws_client_count(const std::string& path) const {
+    std::lock_guard<std::mutex> lk(ws_mu_);
+    if (path.empty()) return ws_clients_.size();
+    size_t count = 0;
+    for (const auto& c : ws_clients_) {
+        if (c.path == path) ++count;
+    }
+    return count;
+}
+
 bool HttpServer::listen(const std::string& host, uint16_t port, std::string* err) {
     if (running_.load()) {
         if (err) *err = "Server già in esecuzione.";
@@ -306,6 +380,21 @@ bool HttpServer::listen(const std::string& host, uint16_t port, std::string* err
 void HttpServer::stop() {
     bool expected = true;
     if (!running_.compare_exchange_strong(expected, false)) return;
+    {
+        std::lock_guard<std::mutex> lk(ws_mu_);
+        for (const auto& c : ws_clients_) {
+            sock_t cfd = static_cast<sock_t>(c.fd);
+            if (cfd != BAD_SOCK) {
+                send_ws_frame(c.fd, 0x8, "");
+#ifdef _WIN32
+                ::shutdown(cfd, SD_BOTH);
+#else
+                ::shutdown(cfd, SHUT_RDWR);
+#endif
+            }
+        }
+        ws_clients_.clear();
+    }
     sock_t fd = static_cast<sock_t>(listen_fd_);
     if (fd != BAD_SOCK) {
 #ifdef _WIN32
@@ -450,8 +539,142 @@ void HttpServer::handle_client(uintptr_t client_fd, const std::string& remote_ip
     }
     req.body = std::move(body_part);
 
+    // Check for RFC-6455 WebSocket Upgrade on enabled paths
+    if (method == "GET") {
+        auto it_up = req.headers.find("upgrade");
+        auto it_conn = req.headers.find("connection");
+        auto it_key = req.headers.find("sec-websocket-key");
+        bool is_ws_req = (it_up != req.headers.end() && to_lower(it_up->second) == "websocket" &&
+                          it_conn != req.headers.end() && to_lower(it_conn->second).find("upgrade") != std::string::npos &&
+                          it_key != req.headers.end() && !it_key->second.empty());
+        if (is_ws_req) {
+            bool enabled = false;
+            {
+                std::lock_guard<std::mutex> lk(ws_mu_);
+                enabled = ws_paths_.count(req.path) > 0;
+            }
+            if (enabled) {
+                handle_websocket(client_fd, req);
+                return;
+            }
+        }
+    }
+
     Response resp = dispatch(req);
     send_response(fd, resp, method == "HEAD");
+    close_sock(fd);
+}
+
+void HttpServer::handle_websocket(uintptr_t client_fd, const Request& req) {
+    sock_t fd = static_cast<sock_t>(client_fd);
+    auto it_key = req.headers.find("sec-websocket-key");
+    if (it_key == req.headers.end() || it_key->second.empty()) {
+        send_response(fd, Response::json(400, R"({"error":"Header Sec-WebSocket-Key mancante."})"), false);
+        close_sock(fd);
+        return;
+    }
+
+    std::string accept_key = activator::websocket_accept_key(it_key->second);
+    if (accept_key.empty()) {
+        send_response(fd, Response::json(500, R"({"error":"Impossibile calcolare Sec-WebSocket-Accept."})"), false);
+        close_sock(fd);
+        return;
+    }
+
+    std::ostringstream hs;
+    hs << "HTTP/1.1 101 Switching Protocols\r\n"
+       << "Upgrade: websocket\r\n"
+       << "Connection: Upgrade\r\n"
+       << "Sec-WebSocket-Accept: " << accept_key << "\r\n\r\n";
+    std::string hs_str = hs.str();
+    send_all(fd, hs_str.data(), hs_str.size());
+
+    // Keep-alive read timeout (1s ticks so stop() exits quickly)
+    set_socket_rw_timeout(fd, 1000);
+
+    {
+        std::lock_guard<std::mutex> lk(ws_mu_);
+        ws_clients_.push_back({client_fd, req.path});
+    }
+
+    auto read_exact = [fd, this](uint8_t* dst, size_t n) -> bool {
+        size_t got = 0;
+        while (got < n && running_.load()) {
+            auto r = ::recv(fd, reinterpret_cast<char*>(dst + got), n - got, 0);
+            if (r > 0) {
+                got += static_cast<size_t>(r);
+            } else if (r == 0) {
+                return false;
+            } else {
+#ifdef _WIN32
+                int err = WSAGetLastError();
+                if (err == WSAETIMEDOUT) continue;
+#else
+                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) continue;
+#endif
+                return false;
+            }
+        }
+        return got == n;
+    };
+
+    while (running_.load()) {
+        uint8_t hdr[2]{};
+        if (!read_exact(hdr, 2)) break;
+
+        uint8_t opcode = hdr[0] & 0x0F;
+        bool masked = (hdr[1] & 0x80) != 0;
+        uint64_t payload_len = hdr[1] & 0x7F;
+
+        if (payload_len == 126) {
+            uint8_t ext[2]{};
+            if (!read_exact(ext, 2)) break;
+            payload_len = (static_cast<uint64_t>(ext[0]) << 8) | ext[1];
+        } else if (payload_len == 127) {
+            uint8_t ext[8]{};
+            if (!read_exact(ext, 8)) break;
+            payload_len = 0;
+            for (int i = 0; i < 8; ++i) {
+                payload_len = (payload_len << 8) | ext[i];
+            }
+        }
+
+        if (payload_len > 64 * 1024) break; // Safety cap on client frames
+
+        uint8_t mask[4]{};
+        if (masked && !read_exact(mask, 4)) break;
+
+        std::string payload(static_cast<size_t>(payload_len), '\0');
+        if (payload_len > 0) {
+            if (!read_exact(reinterpret_cast<uint8_t*>(payload.data()), static_cast<size_t>(payload_len))) break;
+            if (masked) {
+                for (size_t i = 0; i < payload.size(); ++i) {
+                    payload[i] = static_cast<char>(static_cast<uint8_t>(payload[i]) ^ mask[i % 4]);
+                }
+            }
+        }
+
+        if (opcode == 0x8) {
+            // Close frame
+            std::lock_guard<std::mutex> lk(ws_mu_);
+            send_ws_frame(client_fd, 0x8, "");
+            break;
+        } else if (opcode == 0x9) {
+            // Ping -> Pong
+            std::lock_guard<std::mutex> lk(ws_mu_);
+            if (!send_ws_frame(client_fd, 0xA, payload)) break;
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(ws_mu_);
+        for (auto it = ws_clients_.begin(); it != ws_clients_.end(); ++it) {
+            if (it->fd == client_fd) {
+                ws_clients_.erase(it);
+                break;
+            }
+        }
+    }
     close_sock(fd);
 }
 

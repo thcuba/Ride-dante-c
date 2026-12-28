@@ -11,7 +11,8 @@ export type AppTab =
   | 'network_status'
   | 'discovery'
   | 'events'
-  | 'linux_host';
+  | 'linux_host'
+  | 'system';
 
 export interface DanteChannel {
   id: number; // 1-indexed channel number
