@@ -39,7 +39,7 @@ void print_help() {
         << "  --probe <ip> [porta]      Esegue probe UDP ARC su un dispositivo Dante\n"
         << "  --sync <ip> [porta]       Interroga stato/canali/subscription via ARC\n"
         << "  --telemetry <ip> [porta]  Richiede telemetria ConMon UDP\n"
-        << "  --discover                Esegue discovery Avahi/mDNS grezzo\n"
+        << "  --discover                Esegue discovery DNS-SD con mDNSResponder embedded (379.27.1)\n"
         << "  --modules                 Mostra stato e versioni dei 10 moduli CLI Dante Activator\n"
         << "  --help                    Mostra questo messaggio\n";
 }
@@ -160,7 +160,7 @@ int main(int argc, char* argv[]) {
         if (cli_mode == "sync") {
             dante::json::Value body = dante::json::Value::object();
             body["ip"] = cli_arg1;
-            body["arcPort"] = cli_arg2.empty() ? 4440 : std::stoi(cli_arg2);
+            body["port"] = cli_arg2.empty() ? 4440 : std::stoi(cli_arg2);
             auto [code, res] = controller.sync_device(body);
             std::cout << res.dump(true) << "\n";
             return (code >= 200 && code < 300) ? 0 : 1;

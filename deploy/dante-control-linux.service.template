@@ -1,7 +1,7 @@
 [Unit]
 Description=Dante Control Linux (ARC / ConMon / mDNS / AES67 Virtual Soundcard)
-After=network-online.target avahi-daemon.service
-Wants=network-online.target avahi-daemon.service
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple

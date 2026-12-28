@@ -643,10 +643,11 @@ export function generateLinuxCommands(ifaceName: string, aes67Prefix = '239.69')
   const safePrefix = /^\d{1,3}\.\d{1,3}$/.test(aes67Prefix) ? aes67Prefix : '239.69';
 
   return {
-    discovery: `# Scoperta dispositivi Dante via Avahi / mDNS sull'interfaccia ${safeIface}
-avahi-browse -rt _netaudio-arc._udp
-avahi-browse -rt _netaudio-cmc._udp
-avahi-browse -rt _netaudio-chan._udp`,
+    discovery: `# Scoperta dispositivi Dante via DNS-SD/mDNS gestito in-process dal core mDNSResponder embedded
+# (nessun avahi-browse o avahi-daemon richiesto); specificare l'interfaccia ${safeIface} se necessario
+make -C cpp deps
+make -C cpp
+./cpp/build/dante_control_linux --discover`,
     firewall: `# Regole UFW per traffico Dante, PTPv2 e AES67 su ${safeIface}
 sudo ufw allow in on ${safeIface} to any port 5353 proto udp comment "mDNS Dante"
 sudo ufw allow in on ${safeIface} to any port 4440 proto udp comment "Dante ARC"

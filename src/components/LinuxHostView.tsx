@@ -37,8 +37,20 @@ interface MdnsBrowseResponse {
   status: 'ok' | 'sandbox';
   service: string;
   multicastAddress: string;
+  /** Presente nel controller C++: core mDNSResponder embedded in-process. */
+  backend?: 'mdnsresponder-embedded' | string;
+  bridgeInfo?: string;
   queryHex: string;
   responses: Array<{ fromIp: string; size: number; textPreview: string }>;
+  discoveredServices?: Array<{
+    instanceName: string;
+    service: string;
+    host: string;
+    ip: string;
+    port: number;
+    interfaceName: string;
+    txt: Record<string, string>;
+  }>;
   note: string;
 }
 
@@ -417,7 +429,7 @@ export function LinuxHostView({
                     Esito scansione su <span className="font-mono">{scanResult.interfaceUsed}</span>
                   </span>
                   <span className="text-[11px] font-mono text-slate-500">
-                    Avahi: {scanResult.avahiAvailable ? 'OK' : 'assente'} · PTP4L:{' '}
+                    mDNSResponder embedded: {scanResult.avahiAvailable ? 'OK' : 'assente'} · PTP4L:{' '}
                     {scanResult.ptp4lAvailable ? 'OK' : 'assente'} · PipeWire:{' '}
                     {scanResult.pipewireAvailable ? 'OK' : 'assente'}
                   </span>

@@ -14,7 +14,7 @@ struct SubnetDiscoveryRecord {
     std::string ip;
     std::string device_name;
     std::string status;         // online, mdns_only, nack, timeout, error
-    std::string discovered_via; // subnet-arc, avahi, mdns-raw
+    std::string discovered_via; // subnet-arc, mdns-raw (discovery DNS-SD via mDNSResponder embedded)
     std::optional<double> rtt_ms;
     int arc_port = 4440;
     std::optional<bool> conmon_online;

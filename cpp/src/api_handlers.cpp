@@ -228,10 +228,16 @@ void register_update_routes(
             return http::Response::json(200, res.dump());
         }
 
-        res["httpBackend"] = activator::modules_report_json().at_or_null("modules").as_array().size() > 2
-            ? activator::modules_report_json().at_or_null("modules").as_array()[2].at_or_null("activeBackend").as_string()
-            : "libcurl";
-        res["note"] = "Usa ?online=1 per verificare l'ultima release su GitHub tramite libcurl.";
+        std::string curl_backend = "libcurl-static";
+        const auto report = activator::modules_report_json();
+        for (const auto& mod : report.at_or_null("modules").as_array()) {
+            if (mod.at_or_null("id").as_string() == "curl") {
+                curl_backend = mod.at_or_null("activeBackend").as_string_or(curl_backend);
+                break;
+            }
+        }
+        res["httpBackend"] = curl_backend;
+        res["note"] = "Usa ?online=1 per verificare l'ultima release su GitHub tramite libcurl statico pinned.";
         return http::Response::json(200, res.dump());
     });
 
@@ -248,7 +254,7 @@ void register_update_routes(
         res["currentVersion"] = current;
         res["isDocker"] = update::is_docker_environment();
         res["releaseUrl"] = std::string("https://github.com/") + update::UPDATE_REPO + "/releases/latest";
-        res["error"] = "Installazione automatica non disponibile nella build C++ zero-dipendenze (scarica il pacchetto da GitHub Releases e ricompila con make/cmake).";
+        res["error"] = "Installazione automatica non disponibile nella build C++20 (dipendenze pinned in cpp/scripts/build-activator-deps.sh): scarica il pacchetto da GitHub Releases e ricompila con make/cmake.";
         return http::Response::json(501, res.dump());
     });
 }

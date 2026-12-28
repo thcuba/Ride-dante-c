@@ -1,5 +1,7 @@
 /**
- * Pure, dependency-free Dante ARC (UDP 4440) and mDNS/Avahi wire-format helpers.
+ * Pure, dependency-free Dante ARC (UDP 4440) and mDNS wire-format helpers.
+ * Note: the C++ controller resolves DNS-SD through the embedded mDNSResponder core; the legacy
+ * `parseAvahiBrowseOutput` helper is kept only for backward compatibility with existing Node tooling.
  * Safe to share directly between Node.js backend (server.ts), browser UI, and node:test.
  */
 

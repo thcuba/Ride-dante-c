@@ -108,7 +108,7 @@ export interface DanteDevice {
   conmonPort?: number;
   lastSyncAt?: string;
   lastSyncStatus?: 'ack' | 'timeout' | 'error' | 'nack';
-  discoveredVia?: 'avahi' | 'mdns-raw' | 'subnet-arc' | 'udp-ip' | 'manual';
+  discoveredVia?: 'avahi' | 'mdns-raw' | 'mdns-dnssd' | 'subnet-arc' | 'udp-ip' | 'manual';
 }
 
 export type ClockRole = 'Leader' | 'Follower' | 'External' | 'Sync Error';
@@ -172,7 +172,9 @@ export interface LinuxScanResult {
   mode: 'live' | 'sandbox';
   timestamp: string;
   interfaceUsed: string;
+  // Legacy key: true when the DNS-SD discovery backend (embedded mDNSResponder in the C++ controller) is available.
   avahiAvailable: boolean;
+  dnssdBackend?: 'mdnsresponder-embedded' | string;
   ptp4lAvailable: boolean;
   pipewireAvailable: boolean;
   discoveredCount: number;

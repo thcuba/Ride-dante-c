@@ -273,7 +273,7 @@ std::string resolve_data_dir(const std::string& base_dir) {
 std::string format_missing_host_tool_note(const std::string& tool) {
     if (is_windows()) {
         if (tool == "avahi") {
-            return "Discovery Avahi non applicabile su Windows: verra usata la query multicast mDNS raw RFC-6762 su 224.0.0.251:5353.";
+            return "Discovery DNS-SD tramite core mDNSResponder embedded in-process (nessun demone Avahi richiesto).";
         }
         if (tool == "ptp4l") {
             return "linuxptp (ptp4l) e disponibile solo su Linux: su Windows il monitoraggio clock avviene via protocollo PTP/ConMon dei dispositivi Dante.";
@@ -281,7 +281,7 @@ std::string format_missing_host_tool_note(const std::string& tool) {
         return "PipeWire e disponibile solo su Linux: su Windows usa il modulo separato Virtual Soundcard (RTP/SAP UDP).";
     }
     if (tool == "avahi") {
-        return "Pacchetto avahi-utils non installato su questo host Linux: installare con \"sudo apt install avahi-utils\" oppure usare la query mDNS raw in Packet Inspector.";
+        return "Discovery DNS-SD tramite core mDNSResponder embedded in-process (nessun pacchetto avahi-utils richiesto).";
     }
     if (tool == "ptp4l") {
         return "Pacchetto linuxptp (ptp4l) non trovato: installare con \"sudo apt install linuxptp\" per sincronizzazione PTP hardware.";

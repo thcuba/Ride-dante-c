@@ -613,10 +613,10 @@ LinuxCommandSnippets generate_linux_commands(const std::string& iface_name, cons
     std::string prefix = wire::is_allowed_aes67_prefix(aes67_prefix) ? aes67_prefix : "239.69";
 
     LinuxCommandSnippets s;
-    s.discovery = "# Scoperta dispositivi Dante via Avahi / mDNS sull'interfaccia " + iface + "\n"
-                  "avahi-browse -rt _netaudio-arc._udp\n"
-                  "avahi-browse -rt _netaudio-cmc._udp\n"
-                  "avahi-browse -rt _netaudio-chan._udp";
+    s.discovery = "# Scoperta dispositivi Dante via mDNSResponder embedded (in-process) sull'interfaccia " + iface + "\n"
+                  "make -C cpp deps && make -C cpp\n"
+                  "./cpp/build/dante_control_linux --discover\n"
+                  "# Nessun avahi-daemon o avahi-browse richiesto: il core mDNSResponder 379.27.1 e' linkato staticamente.";
     s.firewall = "# Regole UFW per traffico Dante, PTPv2 e AES67 su " + iface + "\n"
                  "sudo ufw allow in on " + iface + " to any port 5353 proto udp comment \"mDNS Dante\"\n"
                  "sudo ufw allow in on " + iface + " to any port 4440 proto udp comment \"Dante ARC\"\n"

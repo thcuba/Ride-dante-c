@@ -11,6 +11,5 @@ services:
       - PORT=3000
     volumes:
       - ./data:/app/.data
-      # Opzionale: monta il socket D-Bus host per consentire ad avahi-browse di interrogare avahi-daemon
-      # - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro
+      # Nessun socket D-Bus/Avahi da montare: mDNS via raw UDP 5353 (Node) o mDNSResponder embedded (C++).
     # Nota: ptp4l, PipeWire, ALSA e iproute2 vanno eseguiti sull'host Linux, non nel container non privilegiato.

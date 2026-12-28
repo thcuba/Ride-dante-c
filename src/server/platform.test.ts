@@ -22,7 +22,7 @@ test('platform helpers switch lookup tool and /proc/modules check cleanly betwee
 });
 
 test('isSafeCommandName rejects shell metacharacters and empty values', () => {
-  assert.equal(isSafeCommandName('avahi-browse'), true);
+  assert.equal(isSafeCommandName('dante_control_linux'), true);
   assert.equal(isSafeCommandName('pw-cli'), true);
   assert.equal(isSafeCommandName(''), false);
   assert.equal(isSafeCommandName('cmd; rm -rf /'), false);
@@ -46,9 +46,13 @@ test('resolveDataDir preserves .data on Linux and uses LOCALAPPDATA on Windows',
 
 test('formatMissingHostToolNotes returns platform-accurate Italian guidance', () => {
   assert.match(formatMissingHostToolNotes('avahi', 'win32'), /Windows.*mDNS raw/i);
+  assert.match(formatMissingHostToolNotes('avahi', 'win32'), /mDNSResponder.*embedded/i);
+  assert.doesNotMatch(formatMissingHostToolNotes('avahi', 'win32'), /avahi-utils/i);
   assert.match(formatMissingHostToolNotes('ptp4l', 'win32'), /solo su Linux/i);
   assert.match(formatMissingHostToolNotes('pipewire', 'win32'), /Windows.*RTP\/SAP/i);
 
+  assert.match(formatMissingHostToolNotes('avahi', 'linux'), /mDNSResponder.*embedded/i);
   assert.match(formatMissingHostToolNotes('avahi', 'linux'), /avahi-utils/i);
+  assert.match(formatMissingHostToolNotes('avahi', 'linux'), /nessun pacchetto avahi-utils/i);
   assert.match(formatMissingHostToolNotes('ptp4l', 'linux'), /linuxptp/i);
 });

@@ -45,7 +45,7 @@ bool is_docker_environment();
 bool is_unsafe_tar_entry_name(const std::string& name);
 TarValidationResult validate_tar_entries(const std::string& listing);
 
-// SHA-256 (delegates to OpenSSL via activator_modules when available; FIPS 180-4 fallback)
+// SHA-256: always computed by pinned OpenSSL 3.3.1 EVP_Digest (no fallback)
 std::string sha256_hex_builtin(const uint8_t* data, size_t len);
 std::string sha256_hex(const uint8_t* data, size_t len);
 std::string sha256_hex(const std::string& s);
