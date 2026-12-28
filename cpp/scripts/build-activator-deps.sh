@@ -387,12 +387,15 @@ build_mdnsresponder() {
     -DMDNS_DEBUGMSGS=0 -DNDEBUG -fno-strict-aliasing -fwrapv -Os -fPIC
     -I"$src/mDNSCore" -I"$src/mDNSShared" -I"$src/mDNSPosix"
   )
-  # Embedded mDNSCore object set (same as upstream mDNSPosix/Makefile COMMONOBJ).
-  # Daemon, IPC client stubs, examples and NSS modules are intentionally excluded.
+  # Embedded mDNSCore object set (same as upstream mDNSPosix/Makefile COMMONOBJ,
+  # with paths as laid out in the upstream release tarball: mDNSCore/ contains
+  # the core sources and mDNSShared/ the shared ones; there is no separate
+  # mDNSDebug.c in the core). Daemon, IPC client stubs, examples and NSS
+  # modules are intentionally excluded.
   local sources=(
     "mDNSPosix/mDNSPosix.c"
     "mDNSPosix/mDNSUNP.c"
-    "mDNSCore/mDNSDebug.c"
+    "mDNSShared/mDNSDebug.c"
     "mDNSShared/GenLinkedList.c"
     "mDNSCore/DNSDigest.c"
     "mDNSCore/uDNS.c"
@@ -403,11 +406,12 @@ build_mdnsresponder() {
   )
   local rel objfile
   for rel in "${sources[@]}"; do
+    [ -f "$src/$rel" ] || die "sorgente mDNSResponder mancante: $src/$rel"
     objfile="$obj/$(basename "$rel" .c).o"
     cc -std=gnu11 -c "$src/$rel" -o "$objfile" "${cflags[@]}"
   done
   # In-repo C bridge (defines ProgramName and the single mDNS instance).
-  cc -std=gnu11 -O2 -fPIC -I"$CPP_DIR/include" "${cflags[@]}" -c "$bridge" -o "$obj/mdns_embedded_bridge.o"
+  cc -std=gnu11 -O2 -fPIC -I"$CPP_DIR/include" -I"$src/mDNSCore" -I"$src/mDNSShared" -I"$src/mDNSPosix" "${cflags[@]}" -c "$bridge" -o "$obj/mdns_embedded_bridge.o"
   mkdir -p "$PREFIX/lib" "$PREFIX/include/mdnsresponder"
   rm -f "$PREFIX/lib/libmdnsresponder_embedded.a"
   ar rcs "$PREFIX/lib/libmdnsresponder_embedded.a" "$obj"/*.o
