@@ -1,0 +1,103 @@
+name: Release (Linux & Windows)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag della release da pubblicare (es. 1.2 o v1.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Resolve release version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Resolve and normalize release version
+        id: ver
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${RELEASE_TAG:-${INPUT_TAG:-${REF_NAME:-}}}"
+          if [[ -z "${TAG}" ]]; then
+            echo "Tag della release mancante" >&2
+            exit 1
+          fi
+          RAW="${TAG#v}"
+          if [[ ! "${RAW}" =~ ^[0-9]+(\.[0-9]+){0,2}(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Tag non valido: ${TAG}" >&2
+            exit 1
+          fi
+          CORE="${RAW%%-*}"
+          SUFFIX=""
+          if [[ "${RAW}" == *-* ]]; then
+            SUFFIX="-${RAW#*-}"
+          fi
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${CORE}"
+          MAJOR="${MAJOR:-0}"
+          MINOR="${MINOR:-0}"
+          PATCH="${PATCH:-0}"
+          VERSION="${MAJOR}.${MINOR}.${PATCH}${SUFFIX}"
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Versione non valida: ${VERSION}" >&2
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+  linux:
+    needs: prepare
+    uses: ./.github/workflows/build-linux.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  windows:
+    needs: prepare
+    uses: ./.github/workflows/build-windows-installer.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  vsoundcard:
+    needs: prepare
+    uses: ./.github/workflows/vsoundcard-ci.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  vsoundcard-windows:
+    needs: prepare
+    uses: ./.github/workflows/build-vsoundcard-windows.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare, linux, windows, vsoundcard, vsoundcard-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          generate_release_notes: true
+          files: release-assets/*

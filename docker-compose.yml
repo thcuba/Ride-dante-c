@@ -1,0 +1,16 @@
+services:
+  dante-control-linux:
+    build: .
+    container_name: dante-control-linux
+    # Necessario su Linux per mDNS (5353), ARC (4440), ConMon (8700), SAP (9875) e multicast AES67 (239.x)
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - DANTE_NO_SELF_UPDATE=1
+      - PORT=3000
+    volumes:
+      - ./data:/app/.data
+      # Opzionale: monta il socket D-Bus host per consentire ad avahi-browse di interrogare avahi-daemon
+      # - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro
+    # Nota: ptp4l, PipeWire, ALSA e iproute2 vanno eseguiti sull'host Linux, non nel container non privilegiato.

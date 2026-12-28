@@ -1,0 +1,70 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace dante::http {
+
+struct Request {
+    std::string method;
+    std::string path;
+    std::string query;
+    std::map<std::string, std::string> headers;
+    std::string body;
+    std::string remote_ip;
+
+    std::string query_param(const std::string& key) const;
+};
+
+struct Response {
+    int status = 200;
+    std::string content_type = "application/json; charset=utf-8";
+    std::string body;
+    std::map<std::string, std::string> headers;
+
+    static Response json(int status_code, const std::string& json_body);
+    static Response text(int status_code, const std::string& text_body, const std::string& ct = "text/plain; charset=utf-8");
+    static Response not_found(const std::string& message = "Endpoint API non trovato.");
+};
+
+using Handler = std::function<Response(const Request&)>;
+
+class HttpServer {
+public:
+    HttpServer();
+    ~HttpServer();
+
+    void route(const std::string& method, const std::string& path, Handler handler);
+    void set_static_dir(const std::string& dir);
+
+    bool listen(const std::string& host, uint16_t port, std::string* err = nullptr);
+    void stop();
+    uint16_t port() const { return bound_port_; }
+    bool is_running() const { return running_.load(); }
+
+private:
+    struct RouteEntry {
+        std::string method;
+        std::string path;
+        Handler handler;
+    };
+
+    void accept_loop();
+    void handle_client(uintptr_t client_fd, const std::string& remote_ip);
+    Response dispatch(const Request& req);
+    Response serve_static(const std::string& req_path);
+
+    std::vector<RouteEntry> routes_;
+    std::string static_dir_;
+    uintptr_t listen_fd_ = static_cast<uintptr_t>(-1);
+    uint16_t bound_port_ = 0;
+    std::atomic<bool> running_{false};
+    std::thread accept_thread_;
+};
+
+} // namespace dante::http

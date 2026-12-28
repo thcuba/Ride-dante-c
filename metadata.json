@@ -1,0 +1,8 @@
+{
+  "name": "Remix Dante Controller for Linux",
+  "description": "Replicate Dante Controller on Linux for complete audio network configuration and management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

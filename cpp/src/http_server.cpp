@@ -1,0 +1,543 @@
+#include "dante/http_server.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <vector>
+
+#ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <winsock2.h>
+#  include <ws2tcpip.h>
+#  pragma comment(lib, "ws2_32.lib")
+   using sock_t = SOCKET;
+   constexpr sock_t BAD_SOCK = INVALID_SOCKET;
+   inline int close_sock(sock_t s) { return closesocket(s); }
+#else
+#  include <arpa/inet.h>
+#  include <netinet/in.h>
+#  include <sys/select.h>
+#  include <sys/socket.h>
+#  include <unistd.h>
+   using sock_t = int;
+   constexpr sock_t BAD_SOCK = -1;
+   inline int close_sock(sock_t s) { return ::close(s); }
+#endif
+
+#include "dante/json.hpp"
+#include "dante/udp_socket.hpp"
+
+namespace dante::http {
+namespace {
+
+constexpr size_t MAX_HEADER_BYTES = 64 * 1024;
+constexpr size_t MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
+
+std::string to_lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+std::string trim(const std::string& s) {
+    size_t a = 0;
+    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+    size_t b = s.size();
+    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+    return s.substr(a, b - a);
+}
+
+std::string url_decode(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '%' && i + 2 < s.size()) {
+            auto hex = [](char c) -> int {
+                if (c >= '0' && c <= '9') return c - '0';
+                if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                return -1;
+            };
+            int hi = hex(s[i + 1]);
+            int lo = hex(s[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                out.push_back(static_cast<char>((hi << 4) | lo));
+                i += 2;
+                continue;
+            }
+        } else if (s[i] == '+') {
+            out.push_back(' ');
+            continue;
+        }
+        out.push_back(s[i]);
+    }
+    return out;
+}
+
+const char* reason_phrase(int status) {
+    switch (status) {
+        case 200: return "OK";
+        case 201: return "Created";
+        case 204: return "No Content";
+        case 400: return "Bad Request";
+        case 403: return "Forbidden";
+        case 404: return "Not Found";
+        case 405: return "Method Not Allowed";
+        case 409: return "Conflict";
+        case 413: return "Payload Too Large";
+        case 500: return "Internal Server Error";
+        case 501: return "Not Implemented";
+        case 502: return "Bad Gateway";
+        case 503: return "Service Unavailable";
+        default: return "OK";
+    }
+}
+
+std::string mime_type_for_path(const std::filesystem::path& p) {
+    std::string ext = to_lower(p.extension().string());
+    if (ext == ".html" || ext == ".htm") return "text/html; charset=utf-8";
+    if (ext == ".js" || ext == ".mjs") return "application/javascript; charset=utf-8";
+    if (ext == ".css") return "text/css; charset=utf-8";
+    if (ext == ".json") return "application/json; charset=utf-8";
+    if (ext == ".svg") return "image/svg+xml";
+    if (ext == ".png") return "image/png";
+    if (ext == ".jpg" || ext == ".jpeg") return "image/jpeg";
+    if (ext == ".gif") return "image/gif";
+    if (ext == ".webp") return "image/webp";
+    if (ext == ".ico") return "image/x-icon";
+    if (ext == ".woff") return "font/woff";
+    if (ext == ".woff2") return "font/woff2";
+    if (ext == ".ttf") return "font/ttf";
+    if (ext == ".wasm") return "application/wasm";
+    if (ext == ".txt" || ext == ".md") return "text/plain; charset=utf-8";
+    if (ext == ".xml") return "application/xml; charset=utf-8";
+    if (ext == ".map") return "application/json; charset=utf-8";
+    return "application/octet-stream";
+}
+
+bool match_route_pattern(const std::string& pattern, const std::string& path) {
+    if (pattern == path) return true;
+    // Match exact segment count with ":param" wildcards
+    size_t pi = 0, xi = 0;
+    while (pi < pattern.size() && xi < path.size()) {
+        size_t p_end = pattern.find('/', pi);
+        size_t x_end = path.find('/', xi);
+        if (p_end == std::string::npos) p_end = pattern.size();
+        if (x_end == std::string::npos) x_end = path.size();
+        std::string p_seg = pattern.substr(pi, p_end - pi);
+        std::string x_seg = path.substr(xi, x_end - xi);
+        if (!p_seg.empty() && p_seg[0] == ':') {
+            if (x_seg.empty()) return false;
+        } else if (p_seg != x_seg) {
+            return false;
+        }
+        pi = (p_end == pattern.size()) ? p_end : p_end + 1;
+        xi = (x_end == path.size()) ? x_end : x_end + 1;
+        if ((p_end == pattern.size()) != (x_end == path.size())) return false;
+    }
+    return pi == pattern.size() && xi == path.size();
+}
+
+void send_all(sock_t fd, const char* data, size_t len) {
+    size_t sent = 0;
+    while (sent < len) {
+#ifdef _WIN32
+        int n = ::send(fd, data + sent, static_cast<int>(len - sent), 0);
+#else
+        ssize_t n = ::send(fd, data + sent, len - sent, MSG_NOSIGNAL);
+#endif
+        if (n <= 0) break;
+        sent += static_cast<size_t>(n);
+    }
+}
+
+void send_response(sock_t fd, const Response& resp, bool head_only) {
+    std::ostringstream oss;
+    oss << "HTTP/1.1 " << resp.status << " " << reason_phrase(resp.status) << "\r\n";
+    oss << "Content-Type: " << resp.content_type << "\r\n";
+    oss << "Content-Length: " << resp.body.size() << "\r\n";
+    oss << "X-Content-Type-Options: nosniff\r\n";
+    oss << "X-Frame-Options: SAMEORIGIN\r\n";
+    oss << "Connection: close\r\n";
+    for (const auto& [k, v] : resp.headers) {
+        oss << k << ": " << v << "\r\n";
+    }
+    oss << "\r\n";
+    std::string head = oss.str();
+    send_all(fd, head.data(), head.size());
+    if (!head_only && !resp.body.empty()) {
+        send_all(fd, resp.body.data(), resp.body.size());
+    }
+}
+
+void set_socket_rw_timeout(sock_t fd, int timeout_ms) {
+#ifdef _WIN32
+    DWORD tv = static_cast<DWORD>(timeout_ms);
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&tv), sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&tv), sizeof(tv));
+#else
+    struct timeval tv {};
+    tv.tv_sec = timeout_ms / 1000;
+    tv.tv_usec = (timeout_ms % 1000) * 1000;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+#endif
+}
+
+} // namespace
+
+std::string Request::query_param(const std::string& key) const {
+    if (query.empty()) return {};
+    size_t pos = 0;
+    while (pos < query.size()) {
+        size_t amp = query.find('&', pos);
+        if (amp == std::string::npos) amp = query.size();
+        std::string pair = query.substr(pos, amp - pos);
+        size_t eq = pair.find('=');
+        std::string k = (eq == std::string::npos) ? pair : pair.substr(0, eq);
+        if (url_decode(k) == key) {
+            return (eq == std::string::npos) ? "" : url_decode(pair.substr(eq + 1));
+        }
+        pos = amp + 1;
+    }
+    return {};
+}
+
+Response Response::json(int status_code, const std::string& json_body) {
+    Response r;
+    r.status = status_code;
+    r.content_type = "application/json; charset=utf-8";
+    r.body = json_body;
+    r.headers["Cache-Control"] = "no-store";
+    return r;
+}
+
+Response Response::text(int status_code, const std::string& text_body, const std::string& ct) {
+    Response r;
+    r.status = status_code;
+    r.content_type = ct;
+    r.body = text_body;
+    return r;
+}
+
+Response Response::not_found(const std::string& message) {
+    json::Value obj = json::Value::object();
+    obj["error"] = message;
+    return Response::json(404, obj.dump());
+}
+
+HttpServer::HttpServer() {
+    net::ensure_sockets_initialized();
+}
+
+HttpServer::~HttpServer() {
+    stop();
+}
+
+void HttpServer::route(const std::string& method, const std::string& path, Handler handler) {
+    routes_.push_back({method, path, std::move(handler)});
+}
+
+void HttpServer::set_static_dir(const std::string& dir) {
+    static_dir_ = dir;
+}
+
+bool HttpServer::listen(const std::string& host, uint16_t port, std::string* err) {
+    if (running_.load()) {
+        if (err) *err = "Server già in esecuzione.";
+        return false;
+    }
+    sock_t fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd == BAD_SOCK) {
+        if (err) *err = "Impossibile creare socket TCP HTTP.";
+        return false;
+    }
+    int opt = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&opt), sizeof(opt));
+
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    if (host.empty() || host == "0.0.0.0") {
+        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    } else if (::inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1) {
+        close_sock(fd);
+        if (err) *err = "Indirizzo di bind HTTP non valido: " + host;
+        return false;
+    }
+
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        int e = errno;
+        close_sock(fd);
+        if (err) *err = "Impossibile fare bind HTTP su " + host + ":" + std::to_string(port) + " (" + std::strerror(e) + ")";
+        return false;
+    }
+
+    if (::listen(fd, 64) != 0) {
+        int e = errno;
+        close_sock(fd);
+        if (err) *err = "Impossibile avviare listen HTTP: " + std::string(std::strerror(e));
+        return false;
+    }
+
+    sockaddr_in actual{};
+#ifdef _WIN32
+    int alen = sizeof(actual);
+#else
+    socklen_t alen = sizeof(actual);
+#endif
+    if (::getsockname(fd, reinterpret_cast<sockaddr*>(&actual), &alen) == 0) {
+        bound_port_ = ntohs(actual.sin_port);
+    } else {
+        bound_port_ = port;
+    }
+
+    listen_fd_ = static_cast<uintptr_t>(fd);
+    running_.store(true);
+    accept_thread_ = std::thread(&HttpServer::accept_loop, this);
+    return true;
+}
+
+void HttpServer::stop() {
+    bool expected = true;
+    if (!running_.compare_exchange_strong(expected, false)) return;
+    sock_t fd = static_cast<sock_t>(listen_fd_);
+    if (fd != BAD_SOCK) {
+#ifdef _WIN32
+        ::shutdown(fd, SD_BOTH);
+#else
+        ::shutdown(fd, SHUT_RDWR);
+#endif
+        close_sock(fd);
+        listen_fd_ = static_cast<uintptr_t>(BAD_SOCK);
+    }
+    if (accept_thread_.joinable()) {
+        accept_thread_.join();
+    }
+}
+
+void HttpServer::accept_loop() {
+    while (running_.load()) {
+        sock_t listen_fd = static_cast<sock_t>(listen_fd_);
+        if (listen_fd == BAD_SOCK) break;
+
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(listen_fd, &rfds);
+        struct timeval tv {};
+        tv.tv_sec = 0;
+        tv.tv_usec = 200000;
+        int sel = ::select(static_cast<int>(listen_fd + 1), &rfds, nullptr, nullptr, &tv);
+        if (sel <= 0) continue;
+
+        sockaddr_in cli{};
+#ifdef _WIN32
+        int clen = sizeof(cli);
+#else
+        socklen_t clen = sizeof(cli);
+#endif
+        sock_t cfd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&cli), &clen);
+        if (cfd == BAD_SOCK) {
+            if (!running_.load()) break;
+            continue;
+        }
+        char ip_buf[INET_ADDRSTRLEN]{};
+        ::inet_ntop(AF_INET, &cli.sin_addr, ip_buf, sizeof(ip_buf));
+        std::string remote_ip = ip_buf;
+        uintptr_t fd_val = static_cast<uintptr_t>(cfd);
+        std::thread(&HttpServer::handle_client, this, fd_val, remote_ip).detach();
+    }
+}
+
+void HttpServer::handle_client(uintptr_t client_fd, const std::string& remote_ip) {
+    sock_t fd = static_cast<sock_t>(client_fd);
+    set_socket_rw_timeout(fd, 5000);
+
+    std::string raw;
+    raw.reserve(4096);
+    char buf[4096];
+    size_t header_end = std::string::npos;
+
+    while (raw.size() < MAX_HEADER_BYTES) {
+        auto n = ::recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) {
+            close_sock(fd);
+            return;
+        }
+        raw.append(buf, static_cast<size_t>(n));
+        header_end = raw.find("\r\n\r\n");
+        if (header_end != std::string::npos) break;
+    }
+    if (header_end == std::string::npos) {
+        send_response(fd, Response::json(400, R"({"error":"Header HTTP non validi."})"), false);
+        close_sock(fd);
+        return;
+    }
+
+    std::string header_block = raw.substr(0, header_end);
+    std::string body_part = raw.substr(header_end + 4);
+
+    std::istringstream iss(header_block);
+    std::string req_line;
+    if (!std::getline(iss, req_line)) {
+        close_sock(fd);
+        return;
+    }
+    if (!req_line.empty() && req_line.back() == '\r') req_line.pop_back();
+
+    std::istringstream rls(req_line);
+    std::string method, target, version;
+    rls >> method >> target >> version;
+    if (method.empty() || target.empty()) {
+        send_response(fd, Response::json(400, R"({"error":"Request line HTTP non valida."})"), false);
+        close_sock(fd);
+        return;
+    }
+
+    Request req;
+    req.method = method;
+    req.remote_ip = remote_ip;
+
+    size_t qpos = target.find('?');
+    if (qpos == std::string::npos) {
+        req.path = target;
+    } else {
+        req.path = target.substr(0, qpos);
+        req.query = target.substr(qpos + 1);
+    }
+
+    std::string line;
+    size_t content_length = 0;
+    while (std::getline(iss, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        std::string key = to_lower(trim(line.substr(0, colon)));
+        std::string val = trim(line.substr(colon + 1));
+        req.headers[key] = val;
+        if (key == "content-length") {
+            try {
+                long long cl = std::stoll(val);
+                if (cl > 0) content_length = static_cast<size_t>(cl);
+            } catch (...) {
+                send_response(fd, Response::json(400, R"({"error":"Content-Length non valido."})"), false);
+                close_sock(fd);
+                return;
+            }
+        }
+    }
+
+    if (content_length > MAX_BODY_BYTES) {
+        send_response(fd, Response::json(413, R"({"error":"Payload troppo grande (max 2 MB)."})"), false);
+        close_sock(fd);
+        return;
+    }
+
+    while (body_part.size() < content_length) {
+        size_t remain = content_length - body_part.size();
+        size_t chunk = std::min(remain, sizeof(buf));
+        auto n = ::recv(fd, buf, chunk, 0);
+        if (n <= 0) break;
+        body_part.append(buf, static_cast<size_t>(n));
+    }
+    if (body_part.size() > content_length) {
+        body_part.resize(content_length);
+    }
+    req.body = std::move(body_part);
+
+    Response resp = dispatch(req);
+    send_response(fd, resp, method == "HEAD");
+    close_sock(fd);
+}
+
+Response HttpServer::dispatch(const Request& req) {
+    std::string effective_method = (req.method == "HEAD") ? "GET" : req.method;
+
+    for (const auto& entry : routes_) {
+        if (entry.method == effective_method && match_route_pattern(entry.path, req.path)) {
+            try {
+                return entry.handler(req);
+            } catch (const std::exception& e) {
+                json::Value err = json::Value::object();
+                err["error"] = std::string("Errore interno: ") + e.what();
+                return Response::json(500, err.dump());
+            } catch (...) {
+                return Response::json(500, R"({"error":"Errore interno sconosciuto."})");
+            }
+        }
+    }
+
+    if (req.path.rfind("/api/", 0) == 0 || req.path == "/api") {
+        return Response::not_found("Endpoint API non trovato.");
+    }
+
+    if (effective_method == "GET" && !static_dir_.empty()) {
+        return serve_static(req.path);
+    }
+
+    return Response::not_found("Risorsa non trovata.");
+}
+
+Response HttpServer::serve_static(const std::string& req_path) {
+    std::string decoded = url_decode(req_path);
+    if (decoded.find('\0') != std::string::npos || decoded.find("..") != std::string::npos) {
+        return Response::text(403, "Accesso negato.");
+    }
+
+    std::error_code ec;
+    std::filesystem::path root = std::filesystem::weakly_canonical(static_dir_, ec);
+    if (ec || !std::filesystem::exists(root, ec) || !std::filesystem::is_directory(root, ec)) {
+        return Response::text(404, "Frontend statico non compilato (esegui npm run build).");
+    }
+
+    std::string rel = decoded;
+    while (!rel.empty() && rel.front() == '/') rel.erase(rel.begin());
+    if (rel.empty()) rel = "index.html";
+
+    std::filesystem::path candidate = std::filesystem::weakly_canonical(root / rel, ec);
+    if (ec) {
+        return Response::text(403, "Percorso non valido.");
+    }
+    auto root_str = root.string();
+    auto cand_str = candidate.string();
+    if (cand_str.compare(0, root_str.size(), root_str) != 0) {
+        return Response::text(403, "Accesso negato.");
+    }
+
+    if (std::filesystem::is_directory(candidate, ec)) {
+        candidate = candidate / "index.html";
+    }
+
+    if (!std::filesystem::exists(candidate, ec) || !std::filesystem::is_regular_file(candidate, ec)) {
+        // SPA fallback only for extension-less routes
+        if (std::filesystem::path(rel).extension().empty()) {
+            std::filesystem::path index_file = root / "index.html";
+            if (std::filesystem::exists(index_file, ec) && std::filesystem::is_regular_file(index_file, ec)) {
+                candidate = index_file;
+            } else {
+                return Response::text(404, "Risorsa non trovata.");
+            }
+        } else {
+            return Response::text(404, "Risorsa non trovata.");
+        }
+    }
+
+    std::ifstream ifs(candidate, std::ios::binary);
+    if (!ifs) {
+        return Response::text(500, "Impossibile leggere file statico.");
+    }
+    std::ostringstream oss;
+    oss << ifs.rdbuf();
+    Response resp = Response::text(200, oss.str(), mime_type_for_path(candidate));
+    if (candidate.filename() == "index.html") {
+        resp.headers["Cache-Control"] = "no-cache";
+    }
+    return resp;
+}
+
+} // namespace dante::http

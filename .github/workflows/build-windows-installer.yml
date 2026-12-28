@@ -1,0 +1,97 @@
+name: Build Windows Installer (Inno Setup)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versione installer (es. 1.0.0)'
+        required: false
+        default: '1.0.0'
+  workflow_call:
+    inputs:
+      version:
+        description: 'Versione installer (es. 1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-exe:
+    name: Build Windows x64 Setup (.exe)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Resolve and validate version
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        shell: pwsh
+        run: |
+          $raw = if ($env:INPUT_VERSION) { $env:INPUT_VERSION } else { $env:REF_NAME.TrimStart('v') }
+          $raw = $raw.TrimStart('v')
+          if ($raw -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+            throw "Versione non valida: $raw"
+          }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$raw" -Encoding utf8NoBOM
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: TypeScript lint
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npx --yes tsx --test src/utils/danteEngine.test.ts src/utils/danteProtocol.test.ts src/server/platform.test.ts src/server/update.test.ts src/utils/subnetScanner.test.ts
+
+      - name: Build production frontend
+        run: npm run build
+
+      - name: Build installer .exe + SHA-256
+        env:
+          BUILD_VERSION: ${{ steps.ver.outputs.version }}
+        shell: pwsh
+        run: |
+          $nodeExe = (Get-Command node).Source
+          $nodeVer = [version]((& $nodeExe -v).Trim().TrimStart('v'))
+          if ($nodeVer -lt [version]'22.18.0') {
+            throw "Node.js >= 22.18.0 richiesto per eseguire server.ts nativamente (trovato $nodeVer)."
+          }
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-installer.ps1 `
+            -Version "$env:BUILD_VERSION" `
+            -NodeExePath "$nodeExe" `
+            -SkipNpmBuild
+          $exe = Get-ChildItem -Path 'build-win/out' -Filter "DanteControlLinux-Setup-$env:BUILD_VERSION-x64.exe" | Select-Object -First 1
+          if (-not $exe -or $exe.Length -le 0) { throw 'Installer .exe mancante o vuoto in build-win/out' }
+          $hash = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($exe.Name)" | Set-Content -Path "$($exe.FullName).sha256" -Encoding ASCII
+          Write-Host "[OK] Generato $($exe.Name) ($([math]::Round($exe.Length / 1MB, 2)) MB) - SHA256: $hash"
+
+      - name: Upload Windows Setup artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: DanteControlLinux-Setup-x64
+          path: |
+            build-win/out/*.exe
+            build-win/out/*.sha256
+          retention-days: 30

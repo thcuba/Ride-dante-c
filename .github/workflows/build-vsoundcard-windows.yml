@@ -1,0 +1,108 @@
+name: Build Virtual Soundcard Windows Installer (Inno Setup)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versione installer (vuoto = legge packages/virtual-soundcard/package.json)'
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      version:
+        description: 'Versione installer (es. 1.0.0)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-vsoundcard-windows-exe:
+    name: Build Virtual Soundcard Windows x64 Setup (.exe)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Resolve and validate version
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        shell: pwsh
+        run: |
+          if ($env:INPUT_VERSION) {
+            $raw = $env:INPUT_VERSION.TrimStart('v')
+          } else {
+            $pkg = Get-Content -Raw 'packages/virtual-soundcard/package.json' | ConvertFrom-Json
+            $raw = [string]$pkg.version
+          }
+          if ($raw -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+            throw "Versione non valida: $raw"
+          }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$raw" -Encoding utf8NoBOM
+
+      - name: Verify zero external imports (isolation gate)
+        run: node packages/virtual-soundcard/scripts/check-isolation.mjs
+
+      - name: Install standalone dependencies
+        working-directory: packages/virtual-soundcard
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: TypeScript lint
+        working-directory: packages/virtual-soundcard
+        run: npm run lint
+
+      - name: Run unit tests
+        working-directory: packages/virtual-soundcard
+        run: npm test
+
+      - name: Build standalone web console
+        working-directory: packages/virtual-soundcard
+        run: npm run build
+
+      - name: Build installer .exe + SHA-256
+        env:
+          BUILD_VERSION: ${{ steps.ver.outputs.version }}
+        shell: pwsh
+        run: |
+          $nodeExe = (Get-Command node).Source
+          $nodeVer = [version]((& $nodeExe -v).Trim().TrimStart('v'))
+          if ($nodeVer -lt [version]'22.18.0') {
+            throw "Node.js >= 22.18.0 richiesto per eseguire src/standaloneServer.ts nativamente (trovato $nodeVer)."
+          }
+          pwsh -NoProfile -ExecutionPolicy Bypass -File packages/virtual-soundcard/scripts/build-windows-installer.ps1 `
+            -Version "$env:BUILD_VERSION" `
+            -NodeExePath "$nodeExe" `
+            -SkipNpmBuild
+          $exe = Get-ChildItem -Path 'packages/virtual-soundcard/build-win/out' -Filter "AES67VirtualSoundcard-Setup-$env:BUILD_VERSION-x64.exe" | Select-Object -First 1
+          if (-not $exe -or $exe.Length -le 0) { throw 'Installer .exe mancante o vuoto in packages/virtual-soundcard/build-win/out' }
+          $hash = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($exe.Name)" | Set-Content -Path "$($exe.FullName).sha256" -Encoding ASCII
+          Write-Host "[OK] Generato $($exe.Name) ($([math]::Round($exe.Length / 1MB, 2)) MB) - SHA256: $hash"
+
+      - name: Upload Virtual Soundcard Windows Setup artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: AES67VirtualSoundcard-Setup-x64
+          path: |
+            packages/virtual-soundcard/build-win/out/*.exe
+            packages/virtual-soundcard/build-win/out/*.sha256
+          retention-days: 30
