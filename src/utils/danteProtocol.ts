@@ -138,26 +138,6 @@ export function formatHexDump(bytes: Uint8Array): string {
   return formatWireHexDump(bytes, 256);
 }
 
-/**
- * Builds a Dante ARC binary frame (header 0x27 0xFF, length, sequence, opcode, reserved, payload).
- */
-export function buildArcPacket(
-  opcode: DanteArcOpcode,
-  sequenceId: number,
-  payload: Uint8Array = new Uint8Array(0)
-): Uint8Array {
-  const totalLen = 8 + payload.length;
-  const buf = new Uint8Array(totalLen);
-  const view = new DataView(buf.buffer);
-  buf[0] = 0x27;
-  buf[1] = 0xff;
-  view.setUint16(2, totalLen, false);
-  view.setUint16(4, sequenceId & 0xffff, false);
-  view.setUint16(6, opcode & 0xffff, false);
-  buf.set(payload, 8);
-  return buf;
-}
-
 export function encodeArcSubscriptionPacket(
   sequenceId: number,
   rxChannelId: number,

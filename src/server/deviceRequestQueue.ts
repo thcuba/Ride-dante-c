@@ -12,8 +12,6 @@ export type DeviceRequestPriority = 'high' | 'low';
 export interface DeviceRequestQueueOptions {
   maxInFlightPerDevice?: number;
   maxQueuedPerDevice?: number;
-  /** Injectable clock for deterministic tests. */
-  now?: () => number;
 }
 
 export type DeviceRequestQueueErrorCode = 'queueFull' | 'timeout' | 'cancelled';
@@ -57,7 +55,6 @@ interface QueuedRequest<T = unknown> {
 export class DeviceRequestQueue {
   private readonly maxInFlight: number;
   private readonly maxQueued: number;
-  private readonly now: () => number;
   private readonly inFlightByKey = new Map<string, number>();
   private readonly pendingByKey = new Map<string, QueuedRequest[]>();
   private nextSequence = 0;
@@ -68,7 +65,6 @@ export class DeviceRequestQueue {
       Math.floor(options.maxInFlightPerDevice ?? DEFAULT_MAX_IN_FLIGHT_PER_DEVICE)
     );
     this.maxQueued = Math.max(0, Math.floor(options.maxQueuedPerDevice ?? DEFAULT_MAX_QUEUED_PER_DEVICE));
-    this.now = options.now ?? (() => Date.now());
   }
 
   get inFlightCount(): number {

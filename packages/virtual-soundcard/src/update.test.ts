@@ -481,7 +481,6 @@ test('UpdateService.install blocca download non attendibili, checksum mancanti o
     err instanceof UpdateError && err.status === 502 && /non coerente/.test(err.message));
 
   const badPayload = Buffer.from('payload-corrotto');
-  const badSha = crypto.createHash('sha256').update(badPayload).digest('hex');
   const invalidRelease = makeRelease();
   (invalidRelease.assets ?? [])[0].digest = null;
   const invalidChecksum = makeService({

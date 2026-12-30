@@ -2181,7 +2181,7 @@ export function parseModernArcReceiverFlowStatusPage(
     acceptedResults: [ARC_RESULT_CODES.Success, ARC_RESULT_CODES.MorePages],
   });
   if (!inspection.valid) return null;
-  const { envelope, result } = inspection;
+  const { envelope } = inspection;
   const body = envelope.body;
   if (body.length < 8) return null;
   const maximumFlowSlots = body[6];
