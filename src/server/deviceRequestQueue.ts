@@ -142,7 +142,8 @@ export class DeviceRequestQueue {
           releaseWaitResources();
           reject(new DeviceRequestQueueError('timeout', `Timed out waiting for a slot for ${key}`));
         }, timeoutMs);
-        entry.deadlineTimer.unref?.();
+        // Keep the deadline timer referenced: a caller awaiting the queued
+        // request must stay alive until the timeout settles the promise.
       }
       if (signal) {
         const onAbort = () => {
