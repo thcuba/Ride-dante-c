@@ -61,7 +61,7 @@ deps:
 	DEPS_DIR="$(abspath $(DEPS_DIR))" DEPS_PREFIX="$(abspath $(DEPS_PREFIX))" bash scripts/build-activator-deps.sh
 
 deps-check:
-	bash scripts/build-activator-deps.sh --check
+	DEPS_DIR="$(abspath $(DEPS_DIR))" DEPS_PREFIX="$(abspath $(DEPS_PREFIX))" bash scripts/build-activator-deps.sh --check
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)

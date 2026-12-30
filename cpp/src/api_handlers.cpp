@@ -389,11 +389,12 @@ void register_controller_routes(
         // 3. ConMon telemetry poll
         json::Value tel_req = json::Value::object();
         tel_req["ip"] = target_ip;
+        tel_req["port"] = conmon_port;
         tel_req["conmonPort"] = conmon_port;
         auto [tcode, tres] = dante_service.telemetry(tel_req);
         std::string tstatus = tres.at_or_null("status").as_string();
         double trtt = tres.at_or_null("rttMs").as_double(-1.0);
-        if (tcode == 200 && tstatus == "reply") {
+        if (tcode == 200 && (tstatus == "ok" || tstatus == "reply")) {
             push_step(
                 "conmon_telemetry",
                 "Telemetria ConMon UDP (" + std::to_string(conmon_port) + ")",
@@ -438,7 +439,9 @@ void register_controller_routes(
             "activator_modules",
             "Moduli CLI Dante Activator",
             runtime_m > 0 ? "pass" : "warn",
-            std::to_string(runtime_m) + " / " + std::to_string(total_m) + " moduli nativi/runtime attivi (fallback C++ attivo per i restanti)."
+            runtime_m >= total_m
+                ? std::to_string(runtime_m) + " / " + std::to_string(total_m) + " moduli nativi compilati staticamente e attivi."
+                : std::to_string(runtime_m) + " / " + std::to_string(total_m) + " moduli nativi/runtime attivi (fallback C++ attivo per i restanti)."
         );
 
         json::Value res = json::Value::object();

@@ -452,7 +452,7 @@ if [ "$MODE" = "check" ]; then
   exit 0
 fi
 
-require_tools gcc g++ cc ar make cmake ninja perl tar "$(command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum)"
+require_tools gcc g++ cc ar objcopy make cmake ninja perl tar "$(command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum)"
 command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || die "curl o wget richiesti"
 
 mkdir -p "$PREFIX/lib" "$PREFIX/include" "$WORK_DIR" "$STAMP_DIR"

@@ -930,7 +930,7 @@ void VirtualSoundcardManager::arc_bridge_loop() {
                     break;
                 }
                 case wire::arc_opcode::GET_TX_CHANNELS: {
-                    uint16_t start = r.data.size() >= 14 ? read_u16_be(r.data, 12) : 1;
+                    uint16_t start = std::max<uint16_t>(1, r.data.size() >= 14 ? read_u16_be(r.data, 12) : 1);
                     std::vector<uint16_t> ids;
                     for (uint16_t i = start; i <= std::min<size_t>(arc_tx_labels_.size(), start + 15); ++i) ids.push_back(i);
                     size_t header_len = 12 + ids.size() * 4;
@@ -956,7 +956,7 @@ void VirtualSoundcardManager::arc_bridge_loop() {
                     break;
                 }
                 case wire::arc_opcode::GET_RX_CHANNELS: {
-                    uint16_t start = r.data.size() >= 14 ? read_u16_be(r.data, 12) : 1;
+                    uint16_t start = std::max<uint16_t>(1, r.data.size() >= 14 ? read_u16_be(r.data, 12) : 1);
                     std::vector<uint16_t> ids;
                     for (uint16_t i = start; i <= std::min<size_t>(arc_rx_labels_.size(), start + 15); ++i) ids.push_back(i);
                     size_t header_len = 12 + ids.size() * 8;
@@ -1003,6 +1003,10 @@ void VirtualSoundcardManager::arc_bridge_loop() {
                     uint16_t rx_id = read_u16_be(r.data, 10);
                     uint16_t ch_off = read_u16_be(r.data, 12);
                     uint16_t dev_off = read_u16_be(r.data, 14);
+                    if (ch_off < 16 || ch_off >= r.data.size() || dev_off < 16 || dev_off >= r.data.size()) {
+                        reply = wire::make_arc_reply(hdr.sequence_id, hdr.opcode, 0x0002);
+                        break;
+                    }
                     std::string ch = wire::read_null_terminated(r.data.data(), r.data.size(), ch_off);
                     std::string dev = wire::read_null_terminated(r.data.data(), r.data.size(), dev_off);
                     if (rx_id >= 1 && rx_id <= arc_rx_labels_.size() && wire::is_valid_dante_label(ch) && wire::is_valid_dante_label(dev)) {
@@ -1064,7 +1068,7 @@ void VirtualSoundcardManager::conmon_bridge_loop() {
         uint16_t head = read_u16_be(r.data, 0);
         uint16_t seq = read_u16_be(r.data, 4);
         uint16_t op = read_u16_be(r.data, 6);
-        if (head != wire::CONMON_HEADER || op != wire::CONMON_TELEMETRY_OPCODE) continue;
+        if (!wire::resolve_conmon_layout(head) || op != wire::CONMON_TELEMETRY_OPCODE) continue;
 
         wire::ConMonTelemetryData t;
         {

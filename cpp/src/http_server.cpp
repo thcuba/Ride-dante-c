@@ -587,8 +587,14 @@ void HttpServer::handle_client(uintptr_t client_fd, const std::string& remote_ip
         req.headers[key] = val;
         if (key == "content-length") {
             try {
-                long long cl = std::stoll(val);
-                if (cl > 0) content_length = static_cast<size_t>(cl);
+                size_t parsed_pos = 0;
+                long long cl = std::stoll(val, &parsed_pos);
+                if (cl < 0 || parsed_pos != val.size()) {
+                    send_response(fd, Response::json(400, R"({"error":"Content-Length non valido."})"), false);
+                    close_sock(fd);
+                    return;
+                }
+                content_length = static_cast<size_t>(cl);
             } catch (...) {
                 send_response(fd, Response::json(400, R"({"error":"Content-Length non valido."})"), false);
                 close_sock(fd);
@@ -808,7 +814,11 @@ Response HttpServer::serve_static(const std::string& req_path) {
     }
     auto root_str = root.string();
     auto cand_str = candidate.string();
-    if (cand_str.compare(0, root_str.size(), root_str) != 0) {
+    bool inside_root = (cand_str == root_str) ||
+                       (cand_str.size() > root_str.size() &&
+                        cand_str.compare(0, root_str.size(), root_str) == 0 &&
+                        (cand_str[root_str.size()] == '/' || cand_str[root_str.size()] == '\\'));
+    if (!inside_root) {
         return Response::text(403, "Accesso negato.");
     }
 

@@ -19,6 +19,113 @@ export const ARC_OPCODES = {
 export const CONMON_HEADER = 0xffff;
 export const CONMON_TELEMETRY_OPCODE = 0x0010;
 
+/**
+ * Isolated mirror of the ARC & ConMon version/layout table with nearest-known-at-or-below fallback.
+ * - Fallback strategy inspired by chris-ritsen/network-audio-controller (Unlicense).
+ * - Offset conventions (p, c=p-10, r=p-24, absolute u16 pointers) and ARC version IDs
+ *   (0x2729, 0x27FF, 0x2809) referenced for interoperability only from
+ *   armio/OpenVirtualSoundcard docs/PROTOCOL.md (GPL-3.0-or-later, no GPL code copied).
+ * - See docs/PROTOCOL_LAYOUTS.md for full details and credits.
+ */
+export interface ArcLayoutProfile {
+  readonly version: number;
+  readonly id: string;
+  readonly label: string;
+  readonly headerBytes: number;
+  readonly contentOffset: number;
+  readonly statusOffset: number;
+  readonly defaultPort: number;
+}
+
+export interface ConMonLayoutProfile {
+  readonly header: number;
+  readonly id: string;
+  readonly label: string;
+  readonly headerBytes: number;
+  readonly statusOffset: number;
+  /** Native Audinate ConMon reference (r = p - 24); internal opcode 0x0010 payload starts at p = 10. */
+  readonly recordOffset: number;
+  readonly defaultPort: number;
+  readonly statusPort: number;
+  readonly cmcPort: number;
+}
+
+export interface ResolvedLayout<T> {
+  readonly profile: T;
+  readonly advertisedVersion: number;
+  readonly exact: boolean;
+  readonly fallback: boolean;
+}
+
+export const ARC_LAYOUT_PROFILES: readonly ArcLayoutProfile[] = [
+  {
+    version: 0x2729,
+    id: 'arc-legacy-2729',
+    label: 'ARC 0x2729 (legacy 2.7.x)',
+    headerBytes: 10,
+    contentOffset: 10,
+    statusOffset: 8,
+    defaultPort: 4440,
+  },
+  {
+    version: 0x27ff,
+    id: 'arc-27ff',
+    label: 'ARC 0x27FF (Dante Control Linux default)',
+    headerBytes: 10,
+    contentOffset: 10,
+    statusOffset: 8,
+    defaultPort: 4440,
+  },
+  {
+    version: 0x2809,
+    id: 'arc-2809',
+    label: 'ARC 0x2809 (2.8.x)',
+    headerBytes: 10,
+    contentOffset: 10,
+    statusOffset: 8,
+    defaultPort: 4440,
+  },
+] as const;
+
+export const CONMON_LAYOUT_PROFILES: readonly ConMonLayoutProfile[] = [
+  {
+    header: 0xffff,
+    id: 'conmon-dcl-ffff',
+    label: 'ConMon 0xFFFF (Dante Control Linux telemetry v1)',
+    headerBytes: 8,
+    statusOffset: 8,
+    recordOffset: 24,
+    defaultPort: 8700,
+    statusPort: 8702,
+    cmcPort: 8800,
+  },
+] as const;
+
+export function resolveArcLayout(versionWord: number): ResolvedLayout<ArcLayoutProfile> | undefined {
+  if (!Number.isInteger(versionWord) || versionWord < 0x2700 || versionWord > 0x28ff) return undefined;
+  let candidate: ArcLayoutProfile | undefined;
+  for (const entry of ARC_LAYOUT_PROFILES) {
+    if (entry.version === versionWord) {
+      return { profile: entry, advertisedVersion: versionWord, exact: true, fallback: false };
+    }
+    if (entry.version <= versionWord && (!candidate || entry.version > candidate.version)) {
+      candidate = entry;
+    }
+  }
+  if (!candidate) return undefined;
+  return { profile: candidate, advertisedVersion: versionWord, exact: false, fallback: true };
+}
+
+export function resolveConMonLayout(headerWord: number): ResolvedLayout<ConMonLayoutProfile> | undefined {
+  if (!Number.isInteger(headerWord) || headerWord < 0 || headerWord > 0xffff) return undefined;
+  for (const entry of CONMON_LAYOUT_PROFILES) {
+    if (entry.header === headerWord) {
+      return { profile: entry, advertisedVersion: headerWord, exact: true, fallback: false };
+    }
+  }
+  return undefined;
+}
+
 export interface ConMonTelemetryData {
   temperatureC: number;
   uptimeHours: number;
@@ -44,6 +151,9 @@ export interface ArcHeader {
   sequenceId: number;
   opcode: number;
   statusCode: number;
+  protocolVersion?: number;
+  layoutId?: string;
+  layoutFallback?: boolean;
 }
 
 export function isStrictIpv4(value: string): boolean {
@@ -94,13 +204,27 @@ export function decodeArcHeader(bytes: Uint8Array): ArcHeader {
     return { valid: false, length: bytes.length, sequenceId: 0, opcode: 0, statusCode: 0xffff };
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const valid = bytes[0] === 0x27 && bytes[1] === 0xff;
+  const versionWord = view.getUint16(0, false);
+  const resolved = resolveArcLayout(versionWord);
+  if (!resolved || resolved.profile.statusOffset + 2 > bytes.length) {
+    return {
+      valid: false,
+      length: view.getUint16(2, false),
+      sequenceId: view.getUint16(4, false),
+      opcode: view.getUint16(6, false),
+      statusCode: view.getUint16(8, false),
+      protocolVersion: versionWord,
+    };
+  }
   return {
-    valid,
+    valid: true,
     length: view.getUint16(2, false),
     sequenceId: view.getUint16(4, false),
     opcode: view.getUint16(6, false),
-    statusCode: view.getUint16(8, false),
+    statusCode: view.getUint16(resolved.profile.statusOffset, false),
+    protocolVersion: versionWord,
+    layoutId: resolved.profile.id,
+    layoutFallback: resolved.fallback,
   };
 }
 
@@ -147,10 +271,14 @@ export function encodeConMonTelemetryReply(
   buf[66] = txCount;
   buf[67] = rxCount;
   for (let i = 0; i < txCount; i++) {
-    buf[68 + i] = Math.max(-96, Math.min(0, Math.round(data.txLevelsDb[i]))) & 0xff;
+    const raw = data.txLevelsDb[i];
+    const safe = Number.isFinite(raw) ? raw : -96;
+    buf[68 + i] = Math.max(-96, Math.min(0, Math.round(safe))) & 0xff;
   }
   for (let i = 0; i < rxCount; i++) {
-    buf[68 + txCount + i] = Math.max(-96, Math.min(0, Math.round(data.rxLevelsDb[i]))) & 0xff;
+    const raw = data.rxLevelsDb[i];
+    const safe = Number.isFinite(raw) ? raw : -96;
+    buf[68 + txCount + i] = Math.max(-96, Math.min(0, Math.round(safe))) & 0xff;
   }
   return buf;
 }

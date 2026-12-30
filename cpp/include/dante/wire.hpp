@@ -36,6 +36,55 @@ constexpr uint16_t CLEAR_SUBSCRIPTION   = 0x3014;
 constexpr uint16_t CONMON_HEADER = 0xffff;
 constexpr uint16_t CONMON_TELEMETRY_OPCODE = 0x0010;
 
+// ARC & ConMon version/layout table with nearest-known-at-or-below fallback.
+// Fallback strategy inspired by chris-ritsen/network-audio-controller (Unlicense).
+// Offset conventions (p, c=p-10, r=p-24, absolute u16 pointers) and ARC version IDs
+// (0x2729, 0x27FF, 0x2809) referenced for interoperability only from
+// armio/OpenVirtualSoundcard docs/PROTOCOL.md (GPL-3.0-or-later, no GPL code copied).
+// See docs/PROTOCOL_LAYOUTS.md for full table and credits.
+struct ArcLayoutProfile {
+    uint16_t version = 0x27ff;
+    const char* id = "";
+    const char* label = "";
+    uint16_t header_bytes = 10;
+    uint16_t content_offset = 10; // c = p - 10
+    uint16_t status_offset = 8;
+    uint16_t default_port = 4440;
+};
+
+struct ConMonLayoutProfile {
+    uint16_t header = 0xffff;
+    const char* id = "";
+    const char* label = "";
+    uint16_t header_bytes = 8;
+    uint16_t status_offset = 8;
+    uint16_t record_offset = 24; // native Audinate ConMon ref (r = p - 24); internal opcode 0x0010 payload starts at p = 10
+    uint16_t default_port = 8700;
+    uint16_t status_port = 8702;
+    uint16_t cmc_port = 8800;
+};
+
+template <typename Profile>
+struct ResolvedLayout {
+    Profile profile{};
+    uint16_t advertised_version = 0;
+    bool exact = false;
+    bool fallback = false;
+};
+
+constexpr std::array<ArcLayoutProfile, 3> ARC_LAYOUT_PROFILES = {{
+    {0x2729, "arc-legacy-2729", "ARC 0x2729 (legacy 2.7.x)", 10, 10, 8, 4440},
+    {0x27ff, "arc-27ff", "ARC 0x27FF (Dante Control Linux default)", 10, 10, 8, 4440},
+    {0x2809, "arc-2809", "ARC 0x2809 (2.8.x)", 10, 10, 8, 4440},
+}};
+
+constexpr std::array<ConMonLayoutProfile, 1> CONMON_LAYOUT_PROFILES = {{
+    {0xffff, "conmon-dcl-ffff", "ConMon 0xFFFF (Dante Control Linux telemetry v1)", 8, 8, 24, 8700, 8702, 8800},
+}};
+
+std::optional<ResolvedLayout<ArcLayoutProfile>> resolve_arc_layout(uint16_t version_word);
+std::optional<ResolvedLayout<ConMonLayoutProfile>> resolve_conmon_layout(uint16_t header_word);
+
 constexpr std::array<int, 6> ALLOWED_SAMPLE_RATES = {44100, 48000, 88200, 96000, 176400, 192000};
 constexpr std::array<double, 6> ALLOWED_LATENCIES_MS = {0.15, 0.25, 0.5, 1.0, 2.0, 5.0};
 
@@ -64,6 +113,9 @@ struct ArcHeader {
     uint16_t sequence_id = 0;
     uint16_t opcode = 0;
     uint16_t status_code = 0xffff;
+    uint16_t protocol_version = 0;
+    std::string layout_id;
+    bool layout_fallback = false;
 };
 
 struct DecodedChannelEntry {

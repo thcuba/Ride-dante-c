@@ -273,7 +273,6 @@ int dante_mdns_browse(const char *regtype, int timeout_ms, dante_mdns_browse_res
     if (!out)
         return -1;
     memset(out, 0, sizeof(*out));
-    out->init_status = (int)g_core_init_status;
 
     if (!regtype || !regtype[0]) {
         snprintf(out->error, sizeof(out->error), "tipo di servizio DNS-SD mancante");

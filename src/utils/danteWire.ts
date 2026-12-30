@@ -32,6 +32,113 @@ export const ARC_OPCODES = {
 export const CONMON_HEADER = 0xffff;
 export const CONMON_TELEMETRY_OPCODE = 0x0010;
 
+/**
+ * ARC & ConMon version/layout table with nearest-known-at-or-below fallback.
+ * - Fallback strategy inspired by chris-ritsen/network-audio-controller (Unlicense).
+ * - Offset conventions (p, c=p-10, r=p-24, absolute u16 pointers) and ARC version IDs
+ *   (0x2729, 0x27FF, 0x2809) referenced for interoperability only from
+ *   armio/OpenVirtualSoundcard docs/PROTOCOL.md (GPL-3.0-or-later, no GPL code copied).
+ * - See docs/PROTOCOL_LAYOUTS.md for the full reference table and credits.
+ */
+export interface ArcLayoutProfile {
+  readonly version: number;
+  readonly id: string;
+  readonly label: string;
+  readonly headerBytes: number;
+  readonly contentOffset: number;
+  readonly statusOffset: number;
+  readonly defaultPort: number;
+}
+
+export interface ConMonLayoutProfile {
+  readonly header: number;
+  readonly id: string;
+  readonly label: string;
+  readonly headerBytes: number;
+  readonly statusOffset: number;
+  /** Native Audinate ConMon reference (r = p - 24); internal opcode 0x0010 payload starts at p = 10. */
+  readonly recordOffset: number;
+  readonly defaultPort: number;
+  readonly statusPort: number;
+  readonly cmcPort: number;
+}
+
+export interface ResolvedLayout<T> {
+  readonly profile: T;
+  readonly advertisedVersion: number;
+  readonly exact: boolean;
+  readonly fallback: boolean;
+}
+
+export const ARC_LAYOUT_PROFILES: readonly ArcLayoutProfile[] = [
+  {
+    version: 0x2729,
+    id: 'arc-legacy-2729',
+    label: 'ARC 0x2729 (legacy 2.7.x)',
+    headerBytes: 10,
+    contentOffset: 10,
+    statusOffset: 8,
+    defaultPort: 4440,
+  },
+  {
+    version: 0x27ff,
+    id: 'arc-27ff',
+    label: 'ARC 0x27FF (Dante Control Linux default)',
+    headerBytes: 10,
+    contentOffset: 10,
+    statusOffset: 8,
+    defaultPort: 4440,
+  },
+  {
+    version: 0x2809,
+    id: 'arc-2809',
+    label: 'ARC 0x2809 (2.8.x)',
+    headerBytes: 10,
+    contentOffset: 10,
+    statusOffset: 8,
+    defaultPort: 4440,
+  },
+] as const;
+
+export const CONMON_LAYOUT_PROFILES: readonly ConMonLayoutProfile[] = [
+  {
+    header: 0xffff,
+    id: 'conmon-dcl-ffff',
+    label: 'ConMon 0xFFFF (Dante Control Linux telemetry v1)',
+    headerBytes: 8,
+    statusOffset: 8,
+    recordOffset: 24,
+    defaultPort: 8700,
+    statusPort: 8702,
+    cmcPort: 8800,
+  },
+] as const;
+
+export function resolveArcLayout(versionWord: number): ResolvedLayout<ArcLayoutProfile> | undefined {
+  if (!Number.isInteger(versionWord) || versionWord < 0x2700 || versionWord > 0x28ff) return undefined;
+  let candidate: ArcLayoutProfile | undefined;
+  for (const entry of ARC_LAYOUT_PROFILES) {
+    if (entry.version === versionWord) {
+      return { profile: entry, advertisedVersion: versionWord, exact: true, fallback: false };
+    }
+    if (entry.version <= versionWord && (!candidate || entry.version > candidate.version)) {
+      candidate = entry;
+    }
+  }
+  if (!candidate) return undefined;
+  return { profile: candidate, advertisedVersion: versionWord, exact: false, fallback: true };
+}
+
+export function resolveConMonLayout(headerWord: number): ResolvedLayout<ConMonLayoutProfile> | undefined {
+  if (!Number.isInteger(headerWord) || headerWord < 0 || headerWord > 0xffff) return undefined;
+  for (const entry of CONMON_LAYOUT_PROFILES) {
+    if (entry.header === headerWord) {
+      return { profile: entry, advertisedVersion: headerWord, exact: true, fallback: false };
+    }
+  }
+  return undefined;
+}
+
 export const ALLOWED_SAMPLE_RATES = [44100, 48000, 88200, 96000, 176400, 192000] as const;
 export const ALLOWED_LATENCIES_MS = [0.15, 0.25, 0.5, 1.0, 2.0, 5.0] as const;
 export const ALLOWED_ENCODINGS = ['PCM16', 'PCM24', 'PCM32'] as const;
@@ -61,6 +168,9 @@ export interface ArcHeader {
   sequenceId: number;
   opcode: number;
   statusCode: number;
+  protocolVersion?: number;
+  layoutId?: string;
+  layoutFallback?: boolean;
 }
 
 export interface DecodedChannelEntry {
@@ -507,10 +617,14 @@ export function encodeConMonTelemetryReply(
   buf[66] = txCount;
   buf[67] = rxCount;
   for (let i = 0; i < txCount; i++) {
-    buf[68 + i] = Math.max(-96, Math.min(0, Math.round(data.txLevelsDb[i]))) & 0xff;
+    const raw = data.txLevelsDb[i];
+    const safe = Number.isFinite(raw) ? raw : -96;
+    buf[68 + i] = Math.max(-96, Math.min(0, Math.round(safe))) & 0xff;
   }
   for (let i = 0; i < rxCount; i++) {
-    buf[68 + txCount + i] = Math.max(-96, Math.min(0, Math.round(data.rxLevelsDb[i]))) & 0xff;
+    const raw = data.rxLevelsDb[i];
+    const safe = Number.isFinite(raw) ? raw : -96;
+    buf[68 + txCount + i] = Math.max(-96, Math.min(0, Math.round(safe))) & 0xff;
   }
   return buf;
 }
@@ -518,9 +632,12 @@ export function encodeConMonTelemetryReply(
 export function decodeConMonTelemetryReply(bytes: Uint8Array): ConMonTelemetryData | undefined {
   if (bytes.length < 68) return undefined;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint16(0, false) !== CONMON_HEADER) return undefined;
+  const resolved = resolveConMonLayout(view.getUint16(0, false));
+  if (!resolved) return undefined;
+  const statusOff = resolved.profile.statusOffset;
+  if (statusOff + 2 > bytes.length) return undefined;
   if (view.getUint16(6, false) !== CONMON_TELEMETRY_OPCODE) return undefined;
-  if (view.getUint16(8, false) !== 0x0000) return undefined;
+  if (view.getUint16(statusOff, false) !== 0x0000) return undefined;
 
   const txCount = Math.min(64, bytes[66]);
   const rxCount = Math.min(64, bytes[67]);
@@ -565,19 +682,35 @@ export function decodeArcHeader(bytes: Uint8Array): ArcHeader {
     return { valid: false, length: bytes.length, sequenceId: 0, opcode: 0, statusCode: 0xffff };
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const valid = bytes[0] === 0x27 && bytes[1] === 0xff;
+  const protocolVersion = view.getUint16(0, false);
+  const resolved = resolveArcLayout(protocolVersion);
+  const valid = Boolean(resolved && resolved.profile.statusOffset + 2 <= bytes.length);
+  const statusCode = valid
+    ? view.getUint16(resolved!.profile.statusOffset, false)
+    : view.getUint16(8, false);
   return {
     valid,
     length: view.getUint16(2, false),
     sequenceId: view.getUint16(4, false),
     opcode: view.getUint16(6, false),
-    statusCode: view.getUint16(8, false),
+    statusCode,
+    protocolVersion,
+    layoutId: valid ? resolved!.profile.id : undefined,
+    layoutFallback: valid ? resolved!.fallback : undefined,
   };
 }
 
 export function decodeArcDeviceNameReply(bytes: Uint8Array): string | undefined {
-  if (bytes.length <= 10 || bytes[0] !== 0x27 || bytes[1] !== 0xff) return undefined;
-  const text = readNullTerminated(bytes, 10);
+  if (bytes.length < 2) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const resolved = resolveArcLayout(view.getUint16(0, false));
+  if (!resolved) return undefined;
+  const statusOff = resolved.profile.statusOffset;
+  const contentOff = resolved.profile.contentOffset;
+  if (bytes.length < statusOff + 2 || bytes.length <= contentOff) return undefined;
+  const status = view.getUint16(statusOff, false);
+  if (status !== 0x0000 && status !== 0x0001) return undefined;
+  const text = readNullTerminated(bytes, contentOff);
   return text || undefined;
 }
 
@@ -588,12 +721,17 @@ export function decodeArcDeviceNameReply(bytes: Uint8Array): string | undefined 
 export function decodeArcChannelCountReply(
   bytes: Uint8Array
 ): { txCount: number; rxCount: number } | undefined {
-  if (bytes.length < 14 || bytes[0] !== 0x27 || bytes[1] !== 0xff) return undefined;
+  if (bytes.length < 2) return undefined;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const status = view.getUint16(8, false);
+  const resolved = resolveArcLayout(view.getUint16(0, false));
+  if (!resolved) return undefined;
+  const statusOff = resolved.profile.statusOffset;
+  const contentOff = resolved.profile.contentOffset;
+  if (bytes.length < statusOff + 2 || bytes.length < contentOff + 4) return undefined;
+  const status = view.getUint16(statusOff, false);
   if (status !== 0x0000 && status !== 0x0001) return undefined;
-  const txCount = Math.min(256, Math.max(0, view.getUint16(10, false)));
-  const rxCount = Math.min(256, Math.max(0, view.getUint16(12, false)));
+  const txCount = Math.min(256, Math.max(0, view.getUint16(contentOff, false)));
+  const rxCount = Math.min(256, Math.max(0, view.getUint16(contentOff + 2, false)));
   return { txCount, rxCount };
 }
 
@@ -602,17 +740,26 @@ export function decodeArcChannelCountReply(
  * Layout: [header 8B][status 2B][count 2B][entries: channelId(2B), labelOffset(2B)]...
  */
 export function decodeArcTxChannelsReply(bytes: Uint8Array): DecodedChannelEntry[] {
-  if (bytes.length < 12 || bytes[0] !== 0x27 || bytes[1] !== 0xff) return [];
+  if (bytes.length < 2) return [];
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const count = Math.min(64, view.getUint16(10, false));
+  const resolved = resolveArcLayout(view.getUint16(0, false));
+  if (!resolved) return [];
+  const statusOff = resolved.profile.statusOffset;
+  const contentOff = resolved.profile.contentOffset;
+  if (bytes.length < statusOff + 2 || bytes.length < contentOff + 2) return [];
+  const status = view.getUint16(statusOff, false);
+  if (status !== 0x0000 && status !== 0x0001) return [];
+  const count = Math.min(64, view.getUint16(contentOff, false));
+  const minStrOff = contentOff + 2 + count * 4;
   const out: DecodedChannelEntry[] = [];
   for (let i = 0; i < count; i++) {
-    const entryOff = 12 + i * 4;
+    const entryOff = contentOff + 2 + i * 4;
     if (entryOff + 4 > bytes.length) break;
     const id = view.getUint16(entryOff, false);
     const labelOff = view.getUint16(entryOff + 2, false);
     if (id === 0 || id > 512) continue;
-    const label = labelOff > 0 && labelOff < bytes.length ? readNullTerminated(bytes, labelOff) : '';
+    const label =
+      labelOff >= minStrOff && labelOff < bytes.length ? readNullTerminated(bytes, labelOff) : '';
     out.push({ id, label: label || `${String(id).padStart(2, '0')}` });
   }
   return out;
@@ -623,23 +770,32 @@ export function decodeArcTxChannelsReply(bytes: Uint8Array): DecodedChannelEntry
  * Layout: [header 8B][status 2B][count 2B][entries: id(2B), labelOff(2B), txChOff(2B), txDevOff(2B)]...
  */
 export function decodeArcRxChannelsReply(bytes: Uint8Array): DecodedRxChannelEntry[] {
-  if (bytes.length < 12 || bytes[0] !== 0x27 || bytes[1] !== 0xff) return [];
+  if (bytes.length < 2) return [];
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const count = Math.min(64, view.getUint16(10, false));
+  const resolved = resolveArcLayout(view.getUint16(0, false));
+  if (!resolved) return [];
+  const statusOff = resolved.profile.statusOffset;
+  const contentOff = resolved.profile.contentOffset;
+  if (bytes.length < statusOff + 2 || bytes.length < contentOff + 2) return [];
+  const status = view.getUint16(statusOff, false);
+  if (status !== 0x0000 && status !== 0x0001) return [];
+  const count = Math.min(64, view.getUint16(contentOff, false));
+  const minStrOff = contentOff + 2 + count * 8;
   const out: DecodedRxChannelEntry[] = [];
   for (let i = 0; i < count; i++) {
-    const entryOff = 12 + i * 8;
+    const entryOff = contentOff + 2 + i * 8;
     if (entryOff + 8 > bytes.length) break;
     const id = view.getUint16(entryOff, false);
     const labelOff = view.getUint16(entryOff + 2, false);
     const txChOff = view.getUint16(entryOff + 4, false);
     const txDevOff = view.getUint16(entryOff + 6, false);
     if (id === 0 || id > 512) continue;
-    const label = labelOff > 0 && labelOff < bytes.length ? readNullTerminated(bytes, labelOff) : '';
+    const label =
+      labelOff >= minStrOff && labelOff < bytes.length ? readNullTerminated(bytes, labelOff) : '';
     const txChannelLabel =
-      txChOff > 0 && txChOff < bytes.length ? readNullTerminated(bytes, txChOff) : '';
+      txChOff >= minStrOff && txChOff < bytes.length ? readNullTerminated(bytes, txChOff) : '';
     const txDeviceName =
-      txDevOff > 0 && txDevOff < bytes.length ? readNullTerminated(bytes, txDevOff) : '';
+      txDevOff >= minStrOff && txDevOff < bytes.length ? readNullTerminated(bytes, txDevOff) : '';
     out.push({
       id,
       label: label || `${String(id).padStart(2, '0')}`,

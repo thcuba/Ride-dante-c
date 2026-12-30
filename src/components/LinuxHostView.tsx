@@ -429,7 +429,7 @@ export function LinuxHostView({
                     Esito scansione su <span className="font-mono">{scanResult.interfaceUsed}</span>
                   </span>
                   <span className="text-[11px] font-mono text-slate-500">
-                    mDNSResponder embedded: {scanResult.avahiAvailable ? 'OK' : 'assente'} · PTP4L:{' '}
+                    mDNS/DNS-SD: {scanResult.avahiAvailable ? 'OK' : 'assente'} · PTP4L:{' '}
                     {scanResult.ptp4lAvailable ? 'OK' : 'assente'} · PipeWire:{' '}
                     {scanResult.pipewireAvailable ? 'OK' : 'assente'}
                   </span>

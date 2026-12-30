@@ -15,9 +15,13 @@ import {
 } from './danteProtocol';
 import {
   decodeArcChannelCountReply,
+  decodeArcDeviceNameReply,
+  decodeArcHeader,
   decodeArcRxChannelsReply,
   decodeArcTxChannelsReply,
   decodeConMonTelemetryReply,
+  resolveArcLayout,
+  resolveConMonLayout,
   encodeArcAddMulticastFlow,
   encodeArcSetAes67Config,
   encodeArcSetClockConfig,
@@ -400,4 +404,150 @@ test('ConMon telemetry request and reply round-trip accurately', () => {
   const reply = encodeConMonTelemetryReply(7, sample);
   const decoded = decodeConMonTelemetryReply(reply);
   assert.deepEqual(decoded, sample);
+});
+
+test('ARC and ConMon layout/version table resolves exact profiles and nearest-lower fallback', () => {
+  const legacy = resolveArcLayout(0x2729);
+  assert.ok(legacy && legacy.exact && !legacy.fallback);
+  assert.equal(legacy.profile.id, 'arc-legacy-2729');
+
+  const def = resolveArcLayout(0x27ff);
+  assert.ok(def && def.exact && !def.fallback);
+  assert.equal(def.profile.id, 'arc-27ff');
+
+  const v2809 = resolveArcLayout(0x2809);
+  assert.ok(v2809 && v2809.exact && !v2809.fallback);
+  assert.equal(v2809.profile.id, 'arc-2809');
+
+  const fb280e = resolveArcLayout(0x280e);
+  assert.ok(fb280e && !fb280e.exact && fb280e.fallback);
+  assert.equal(fb280e.profile.id, 'arc-2809');
+
+  const fb2750 = resolveArcLayout(0x2750);
+  assert.ok(fb2750 && fb2750.fallback);
+  assert.equal(fb2750.profile.id, 'arc-legacy-2729');
+
+  const fb272a = resolveArcLayout(0x272a);
+  assert.ok(fb272a && fb272a.fallback);
+  assert.equal(fb272a.profile.id, 'arc-legacy-2729');
+
+  const fb2800 = resolveArcLayout(0x2800);
+  assert.ok(fb2800 && fb2800.fallback);
+  assert.equal(fb2800.profile.id, 'arc-27ff');
+
+  const fb28ff = resolveArcLayout(0x28ff);
+  assert.ok(fb28ff && fb28ff.fallback);
+  assert.equal(fb28ff.profile.id, 'arc-2809');
+
+  assert.equal(resolveArcLayout(0x2700), undefined);
+  assert.equal(resolveArcLayout(0x2728), undefined);
+  assert.equal(resolveArcLayout(0x2900), undefined);
+  assert.equal(resolveArcLayout(0x4e4f), undefined);
+
+  // Header & reply decoding with 0x280E fallback and 0x2729 legacy header
+  const nameBytes = new TextEncoder().encode('Rio3224\0');
+  const reply = new Uint8Array(10 + nameBytes.length);
+  const view = new DataView(reply.buffer);
+  view.setUint16(0, 0x280e, false);
+  view.setUint16(2, reply.length, false);
+  view.setUint16(4, 9, false);
+  view.setUint16(6, 0x1002, false);
+  view.setUint16(8, 0x0001, false);
+  reply.set(nameBytes, 10);
+
+  const hdr = decodeArcHeader(reply);
+  assert.equal(hdr.valid, true);
+  assert.equal(hdr.protocolVersion, 0x280e);
+  assert.equal(hdr.layoutId, 'arc-2809');
+  assert.equal(hdr.layoutFallback, true);
+  assert.equal(decodeArcDeviceNameReply(reply), 'Rio3224');
+
+  view.setUint16(0, 0x2728, false);
+  const invalidHdr = decodeArcHeader(reply);
+  assert.equal(invalidHdr.valid, false);
+  assert.equal(invalidHdr.layoutId, undefined);
+  assert.equal(invalidHdr.layoutFallback, undefined);
+  assert.equal(decodeArcDeviceNameReply(reply), undefined);
+
+  view.setUint16(0, 0x2729, false);
+  assert.equal(decodeArcHeader(reply).layoutId, 'arc-legacy-2729');
+  assert.equal(decodeArcDeviceNameReply(reply), 'Rio3224');
+
+  // Tx/Rx channel replies decode with 0x280E fallback using resolved contentOffset
+  const txStr = new TextEncoder().encode('Bass\0');
+  const txFb = new Uint8Array(16 + txStr.length);
+  const txView = new DataView(txFb.buffer);
+  txView.setUint16(0, 0x280e, false);
+  txView.setUint16(2, txFb.length, false);
+  txView.setUint16(6, 0x2000, false);
+  txView.setUint16(10, 1, false);
+  txView.setUint16(12, 2, false);
+  txView.setUint16(14, 16, false);
+  txFb.set(txStr, 16);
+  assert.deepEqual(decodeArcTxChannelsReply(txFb), [{ id: 2, label: 'Bass' }]);
+
+  const rxStr = new TextEncoder().encode('In1\0');
+  const rxFb = new Uint8Array(20 + rxStr.length);
+  const rxView = new DataView(rxFb.buffer);
+  rxView.setUint16(0, 0x280e, false);
+  rxView.setUint16(2, rxFb.length, false);
+  rxView.setUint16(6, 0x3000, false);
+  rxView.setUint16(10, 1, false);
+  rxView.setUint16(12, 1, false);
+  rxView.setUint16(14, 20, false);
+  rxFb.set(rxStr, 20);
+  assert.deepEqual(decodeArcRxChannelsReply(rxFb), [
+    { id: 1, label: 'In1', txChannelLabel: undefined, txDeviceName: undefined },
+  ]);
+
+  const cm = resolveConMonLayout(0xffff);
+  assert.ok(cm && cm.exact);
+  assert.equal(cm.profile.id, 'conmon-dcl-ffff');
+  assert.equal(resolveConMonLayout(0x1234), undefined);
+
+  // Reject non-integer and out-of-range values
+  for (const bad of [NaN, Infinity, -1, 0x27ff + 0.5, 0x127ff, 0x1ffff]) {
+    assert.equal(resolveArcLayout(bad), undefined);
+    assert.equal(resolveConMonLayout(bad), undefined);
+  }
+
+  // Reject header/table-aliasing string pool offsets
+  const badTx = new Uint8Array([0x27, 0xff, 0, 18, 0, 1, 0x20, 0, 0, 0, 0, 1, 0, 1, 0, 2, 65, 0]);
+  assert.deepEqual(decodeArcTxChannelsReply(badTx), [{ id: 1, label: '01' }]);
+  const badRx = new Uint8Array([0x27, 0xff, 0, 22, 0, 2, 0x30, 0, 0, 0, 0, 1, 0, 1, 0, 2, 0, 4, 0, 12, 66, 0]);
+  assert.deepEqual(decodeArcRxChannelsReply(badRx), [
+    { id: 1, label: '01', txChannelLabel: undefined, txDeviceName: undefined },
+  ]);
+
+  // Reject NACK replies across all ARC reply decoders
+  const nackName = new Uint8Array([0x27, 0xff, 0, 14, 0, 3, 0x10, 0x02, 0x00, 0x02, 69, 82, 82, 0]);
+  assert.equal(decodeArcDeviceNameReply(nackName), undefined);
+  const nackTx = new Uint8Array([0x27, 0xff, 0, 18, 0, 4, 0x20, 0, 0x00, 0x02, 0, 1, 0, 1, 0, 16, 65, 0]);
+  assert.deepEqual(decodeArcTxChannelsReply(nackTx), []);
+  const nackRx = new Uint8Array([0x27, 0xff, 0, 22, 0, 5, 0x30, 0, 0x00, 0x02, 0, 1, 0, 1, 0, 20, 0, 0, 0, 0, 66, 0]);
+  assert.deepEqual(decodeArcRxChannelsReply(nackRx), []);
+
+  // Non-finite ConMon meter samples must clamp to -96 dBFS (silence), never 0 dBFS
+  const nanCm = encodeConMonTelemetryReply(1, {
+    temperatureC: 35,
+    uptimeHours: 1,
+    offsetUs: 0,
+    jitterUs: 0,
+    frequencyOffsetPpm: 0,
+    primaryLinkUp: true,
+    secondaryLinkUp: false,
+    primarySpeedMbps: 1000,
+    secondarySpeedMbps: 0,
+    rxErrors: 0,
+    txErrors: 0,
+    crcErrors: 0,
+    droppedPackets: 0,
+    latencyHistogram: [100, 0, 0, 0, 0, 0],
+    txLevelsDb: [Number.NaN],
+    rxLevelsDb: [Number.POSITIVE_INFINITY],
+  });
+  const decNan = decodeConMonTelemetryReply(nanCm);
+  assert.ok(decNan);
+  assert.deepEqual(decNan.txLevelsDb, [-96]);
+  assert.deepEqual(decNan.rxLevelsDb, [-96]);
 });

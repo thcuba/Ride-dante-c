@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <future>
@@ -347,6 +348,7 @@ std::pair<int, json::Value> DanteService::delete_preset(const std::string& id) {
 MdnsBrowseResult DanteService::browse_mdns_raw(const std::string& service_name, int listen_ms) {
     MdnsBrowseResult res;
     std::string regtype = service_name;
+    if (!regtype.empty() && regtype.back() == '.') regtype.pop_back();
     const std::string local_suffix = ".local";
     if (regtype.size() > local_suffix.size() &&
         regtype.compare(regtype.size() - local_suffix.size(), local_suffix.size(), local_suffix) == 0) {
@@ -472,6 +474,40 @@ SyncDeviceResult DanteService::interrogate_device(
                 "RX", "ConMon", conmon_port, ip + ":" + std::to_string(conmon_port), "TELEMETRY_REPLY",
                 cm_res.rx_bytes, "Temp " + std::to_string(telem->temperature_c) + "C"
             ));
+        }
+    }
+
+    if (tx_channels.empty() && tx_count > 0) {
+        int synth = std::min(64, tx_count);
+        for (int id = 1; id <= synth; ++id) {
+            char buf[8];
+            std::snprintf(buf, sizeof(buf), "%02d", id);
+            tx_channels.push_back({static_cast<uint16_t>(id), buf});
+        }
+    }
+    if (rx_channels.empty() && rx_count > 0) {
+        int synth = std::min(64, rx_count);
+        for (int id = 1; id <= synth; ++id) {
+            char buf[8];
+            std::snprintf(buf, sizeof(buf), "%02d", id);
+            rx_channels.push_back({static_cast<uint16_t>(id), buf, std::nullopt, std::nullopt});
+        }
+    }
+
+    if (tx_channels.empty() && tx_count > 0) {
+        int synth = std::min(64, tx_count);
+        for (int id = 1; id <= synth; ++id) {
+            char buf[8];
+            std::snprintf(buf, sizeof(buf), "%02d", id);
+            tx_channels.push_back({static_cast<uint16_t>(id), buf});
+        }
+    }
+    if (rx_channels.empty() && rx_count > 0) {
+        int synth = std::min(64, rx_count);
+        for (int id = 1; id <= synth; ++id) {
+            char buf[8];
+            std::snprintf(buf, sizeof(buf), "%02d", id);
+            rx_channels.push_back({static_cast<uint16_t>(id), buf, std::nullopt, std::nullopt});
         }
     }
 
@@ -866,10 +902,12 @@ std::pair<int, json::Value> DanteService::telemetry(const json::Value& body) {
         e["error"] = "Indirizzo IPv4 non valido o non consentito per telemetria ConMon.";
         return {400, std::move(e)};
     }
-    uint16_t port = clamp_port(body.at_or_null("port"), 8700);
+    const auto& port_val = body.contains("port") ? body.at_or_null("port") : body.at_or_null("conmonPort");
+    uint16_t port = clamp_port(port_val, 8700);
     int timeout_ms = clamp_timeout(body.at_or_null("timeoutMs"), 550);
     std::string seq_error;
-    const uint16_t seq = random_seq(&seq_error);    if (seq == 0) {
+    const uint16_t seq = random_seq(&seq_error);
+    if (seq == 0) {
         json::Value e = json::Value::object();
         e["error"] = seq_error;
         return {503, std::move(e)};

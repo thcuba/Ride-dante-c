@@ -42,3 +42,11 @@ Ogni modulo viene scaricato da sorgenti upstream pinned, verificato con SHA-256 
 4. **Tool di build su Debian/Ubuntu**: `sudo ./cpp/scripts/install-deps-debian.sh` installa solo i tool necessari a compilare i 10 moduli dai sorgenti (`build-essential`, `cmake`, `ninja-build`, `perl`, `curl`, `ca-certificates`, `pkg-config`).
 
 > Nota: il controller C++ non richiede `avahi-daemon`, `avahi-utils` o `libavahi-compat-libdnssd-dev`; il server Node legacy (`server.ts`) mantiene il proprio percorso `avahi-browse`/mDNS raw per compatibilita'.
+
+## Riferimenti di interoperabilita' e crediti (ARC / ConMon layout table)
+
+Vedere `docs/PROTOCOL_LAYOUTS.md` per la tabella completa delle versioni, convenzioni offset e porte.
+
+- **NetAudio / `chris-ritsen/network-audio-controller`** (autore: Chris Ritsen) — <https://github.com/chris-ritsen/network-audio-controller> — Licenza **Unlicense** (pubblico dominio). Riferimento per la strategia di fallback al layout di versione nota piu' vicino (`<=` versione annunciata) e per la separazione tra domini ARC e ConMon.
+- **OpenVirtualSoundcard (`docs/PROTOCOL.md`)** — <https://github.com/armio/OpenVirtualSoundcard> — Licenza del repository upstream **GPL-3.0-or-later**. Consultato esclusivamente come **riferimento informativo documentale** (nessun codice GPL copiato) per le convenzioni offset (`p`, `c = p - 10`, `r = p - 24`, puntatori `u16` assoluti), le versioni header ARC da 10 byte (`0x2729`, `0x27FF`, `0x2809`) e le porte UDP di servizio (`8700`, `8702`, `8800`).
+

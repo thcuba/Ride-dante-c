@@ -100,6 +100,30 @@ int decode_speed_code(uint8_t code) {
 
 } // namespace
 
+std::optional<ResolvedLayout<ArcLayoutProfile>> resolve_arc_layout(uint16_t version_word) {
+    if (version_word < 0x2700 || version_word > 0x28ff) return std::nullopt;
+    const ArcLayoutProfile* candidate = nullptr;
+    for (const auto& entry : ARC_LAYOUT_PROFILES) {
+        if (entry.version == version_word) {
+            return ResolvedLayout<ArcLayoutProfile>{entry, version_word, true, false};
+        }
+        if (entry.version <= version_word && (!candidate || entry.version > candidate->version)) {
+            candidate = &entry;
+        }
+    }
+    if (!candidate) return std::nullopt;
+    return ResolvedLayout<ArcLayoutProfile>{*candidate, version_word, false, true};
+}
+
+std::optional<ResolvedLayout<ConMonLayoutProfile>> resolve_conmon_layout(uint16_t header_word) {
+    for (const auto& entry : CONMON_LAYOUT_PROFILES) {
+        if (entry.header == header_word) {
+            return ResolvedLayout<ConMonLayoutProfile>{entry, header_word, true, false};
+        }
+    }
+    return std::nullopt;
+}
+
 bool is_strict_ipv4(const std::string& value) {
     std::array<int, 4> octets {};
     return parse_ipv4_octets(value, octets);
@@ -407,14 +431,25 @@ std::vector<uint8_t> make_arc_reply(uint16_t seq, uint16_t opcode, uint16_t stat
 
 ArcHeader decode_arc_header(const uint8_t* data, size_t len) {
     ArcHeader h;
-    if (len < 10) {
-        h.length = static_cast<uint16_t>(len);
+    if (!data || len < 10) {
+        h.length = data ? static_cast<uint16_t>(len) : 0;
         return h;
     }
-    h.valid = (data[0] == 0x27 && data[1] == 0xff);
+    uint16_t version_word = read_u16_be(data, 0);
+    h.protocol_version = version_word;
     h.length = read_u16_be(data, 2);
     h.sequence_id = read_u16_be(data, 4);
     h.opcode = read_u16_be(data, 6);
+    if (auto resolved = resolve_arc_layout(version_word)) {
+        size_t status_off = resolved->profile.status_offset;
+        if (status_off + 2 <= len) {
+            h.valid = true;
+            h.layout_id = resolved->profile.id;
+            h.layout_fallback = resolved->fallback;
+            h.status_code = read_u16_be(data, status_off);
+            return h;
+        }
+    }
     h.status_code = read_u16_be(data, 8);
     return h;
 }
@@ -424,32 +459,52 @@ ArcHeader decode_arc_header(const std::vector<uint8_t>& bytes) {
 }
 
 std::optional<std::string> decode_arc_device_name_reply(const std::vector<uint8_t>& bytes) {
-    if (bytes.size() <= 10 || bytes[0] != 0x27 || bytes[1] != 0xff) return std::nullopt;
-    std::string text = read_null_terminated(bytes.data(), bytes.size(), 10);
+    if (bytes.size() < 2) return std::nullopt;
+    auto resolved = resolve_arc_layout(read_u16_be(bytes.data(), 0));
+    if (!resolved) return std::nullopt;
+    size_t status_off = resolved->profile.status_offset;
+    size_t content_off = resolved->profile.content_offset;
+    if (bytes.size() < status_off + 2 || bytes.size() <= content_off) return std::nullopt;
+    uint16_t status = read_u16_be(bytes.data(), status_off);
+    if (status != 0x0000 && status != 0x0001) return std::nullopt;
+    std::string text = read_null_terminated(bytes.data(), bytes.size(), content_off);
     if (text.empty()) return std::nullopt;
     return text;
 }
 
 std::optional<std::pair<int, int>> decode_arc_channel_count_reply(const std::vector<uint8_t>& bytes) {
-    if (bytes.size() < 14 || bytes[0] != 0x27 || bytes[1] != 0xff) return std::nullopt;
-    uint16_t status = read_u16_be(bytes.data(), 8);
+    if (bytes.size() < 2) return std::nullopt;
+    auto resolved = resolve_arc_layout(read_u16_be(bytes.data(), 0));
+    if (!resolved) return std::nullopt;
+    size_t status_off = resolved->profile.status_offset;
+    size_t content_off = resolved->profile.content_offset;
+    if (bytes.size() < status_off + 2 || bytes.size() < content_off + 4) return std::nullopt;
+    uint16_t status = read_u16_be(bytes.data(), status_off);
     if (status != 0x0000 && status != 0x0001) return std::nullopt;
-    int tx_count = std::clamp<int>(read_u16_be(bytes.data(), 10), 0, 256);
-    int rx_count = std::clamp<int>(read_u16_be(bytes.data(), 12), 0, 256);
+    int tx_count = std::clamp<int>(read_u16_be(bytes.data(), content_off), 0, 256);
+    int rx_count = std::clamp<int>(read_u16_be(bytes.data(), content_off + 2), 0, 256);
     return std::make_pair(tx_count, rx_count);
 }
 
 std::vector<DecodedChannelEntry> decode_arc_tx_channels_reply(const std::vector<uint8_t>& bytes) {
     std::vector<DecodedChannelEntry> out;
-    if (bytes.size() < 12 || bytes[0] != 0x27 || bytes[1] != 0xff) return out;
-    uint16_t count = std::min<uint16_t>(64, read_u16_be(bytes.data(), 10));
+    if (bytes.size() < 2) return out;
+    auto resolved = resolve_arc_layout(read_u16_be(bytes.data(), 0));
+    if (!resolved) return out;
+    size_t status_off = resolved->profile.status_offset;
+    size_t content_off = resolved->profile.content_offset;
+    if (bytes.size() < status_off + 2 || bytes.size() < content_off + 2) return out;
+    uint16_t status = read_u16_be(bytes.data(), status_off);
+    if (status != 0x0000 && status != 0x0001) return out;
+    uint16_t count = std::min<uint16_t>(64, read_u16_be(bytes.data(), content_off));
+    size_t min_str_off = content_off + 2 + static_cast<size_t>(count) * 4;
     for (uint16_t i = 0; i < count; ++i) {
-        size_t off = 12 + i * 4;
+        size_t off = content_off + 2 + i * 4;
         if (off + 4 > bytes.size()) break;
         uint16_t id = read_u16_be(bytes.data(), off);
         uint16_t lbl_off = read_u16_be(bytes.data(), off + 2);
         if (id == 0 || id > 512) continue;
-        std::string label = (lbl_off > 0 && lbl_off < bytes.size())
+        std::string label = (lbl_off >= min_str_off && lbl_off < bytes.size())
             ? read_null_terminated(bytes.data(), bytes.size(), lbl_off)
             : "";
         if (label.empty()) {
@@ -464,17 +519,25 @@ std::vector<DecodedChannelEntry> decode_arc_tx_channels_reply(const std::vector<
 
 std::vector<DecodedRxChannelEntry> decode_arc_rx_channels_reply(const std::vector<uint8_t>& bytes) {
     std::vector<DecodedRxChannelEntry> out;
-    if (bytes.size() < 12 || bytes[0] != 0x27 || bytes[1] != 0xff) return out;
-    uint16_t count = std::min<uint16_t>(64, read_u16_be(bytes.data(), 10));
+    if (bytes.size() < 2) return out;
+    auto resolved = resolve_arc_layout(read_u16_be(bytes.data(), 0));
+    if (!resolved) return out;
+    size_t status_off = resolved->profile.status_offset;
+    size_t content_off = resolved->profile.content_offset;
+    if (bytes.size() < status_off + 2 || bytes.size() < content_off + 2) return out;
+    uint16_t status = read_u16_be(bytes.data(), status_off);
+    if (status != 0x0000 && status != 0x0001) return out;
+    uint16_t count = std::min<uint16_t>(64, read_u16_be(bytes.data(), content_off));
+    size_t min_str_off = content_off + 2 + static_cast<size_t>(count) * 8;
     for (uint16_t i = 0; i < count; ++i) {
-        size_t off = 12 + i * 8;
+        size_t off = content_off + 2 + i * 8;
         if (off + 8 > bytes.size()) break;
         uint16_t id = read_u16_be(bytes.data(), off);
         uint16_t lbl_off = read_u16_be(bytes.data(), off + 2);
         uint16_t tx_ch_off = read_u16_be(bytes.data(), off + 4);
         uint16_t tx_dev_off = read_u16_be(bytes.data(), off + 6);
         if (id == 0 || id > 512) continue;
-        std::string label = (lbl_off > 0 && lbl_off < bytes.size())
+        std::string label = (lbl_off >= min_str_off && lbl_off < bytes.size())
             ? read_null_terminated(bytes.data(), bytes.size(), lbl_off)
             : "";
         if (label.empty()) {
@@ -485,11 +548,11 @@ std::vector<DecodedRxChannelEntry> decode_arc_rx_channels_reply(const std::vecto
         DecodedRxChannelEntry entry;
         entry.id = id;
         entry.label = std::move(label);
-        if (tx_ch_off > 0 && tx_ch_off < bytes.size()) {
+        if (tx_ch_off >= min_str_off && tx_ch_off < bytes.size()) {
             std::string c = read_null_terminated(bytes.data(), bytes.size(), tx_ch_off);
             if (!c.empty()) entry.tx_channel_label = std::move(c);
         }
-        if (tx_dev_off > 0 && tx_dev_off < bytes.size()) {
+        if (tx_dev_off >= min_str_off && tx_dev_off < bytes.size()) {
             std::string d = read_null_terminated(bytes.data(), bytes.size(), tx_dev_off);
             if (!d.empty()) entry.tx_device_name = std::move(d);
         }
@@ -547,9 +610,12 @@ std::vector<uint8_t> encode_conmon_telemetry_reply(uint16_t seq, const ConMonTel
 
 std::optional<ConMonTelemetryData> decode_conmon_telemetry_reply(const std::vector<uint8_t>& bytes) {
     if (bytes.size() < 68) return std::nullopt;
-    if (read_u16_be(bytes.data(), 0) != CONMON_HEADER) return std::nullopt;
+    auto resolved = resolve_conmon_layout(read_u16_be(bytes.data(), 0));
+    if (!resolved) return std::nullopt;
+    size_t status_off = resolved->profile.status_offset;
+    if (status_off + 2 > bytes.size()) return std::nullopt;
     if (read_u16_be(bytes.data(), 6) != CONMON_TELEMETRY_OPCODE) return std::nullopt;
-    if (read_u16_be(bytes.data(), 8) != 0x0000) return std::nullopt;
+    if (read_u16_be(bytes.data(), status_off) != 0x0000) return std::nullopt;
 
     size_t tx_count = std::min<size_t>(64, bytes[66]);
     size_t rx_count = std::min<size_t>(64, bytes[67]);

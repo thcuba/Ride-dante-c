@@ -1194,7 +1194,7 @@ app.post('/api/dante/telemetry', async (req, res) => {
     });
     return;
   }
-  const port = clampPort(req.body?.port, 8700);
+  const port = clampPort(req.body?.port ?? req.body?.conmonPort, 8700);
   const timeoutMs = clampTimeout(req.body?.timeoutMs, 550);
   const seq = Math.floor(Math.random() * 65535);
   const frame = encodeConMonTelemetryRequest(seq);

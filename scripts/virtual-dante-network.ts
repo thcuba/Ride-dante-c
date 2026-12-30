@@ -10,9 +10,10 @@ import dgram from 'node:dgram';
 import assert from 'node:assert/strict';
 import {
   ARC_OPCODES,
-  CONMON_HEADER,
   CONMON_TELEMETRY_OPCODE,
   encodeConMonTelemetryReply,
+  resolveArcLayout,
+  resolveConMonLayout,
   type ConMonTelemetryData,
 } from '../src/utils/danteWire.ts';
 
@@ -69,7 +70,7 @@ function startVirtualDanteNode(
   const cmSocket = dgram.createSocket('udp4');
 
   arcSocket.on('message', (msg, rinfo) => {
-    if (msg.length < 8 || msg[0] !== 0x27 || msg[1] !== 0xff) return;
+    if (msg.length < 8 || !resolveArcLayout(msg.readUInt16BE(0))) return;
     const seq = msg.readUInt16BE(4);
     const op = msg.readUInt16BE(6);
 
@@ -183,9 +184,17 @@ function startVirtualDanteNode(
         return;
       }
       case ARC_OPCODES.ADD_SUBSCRIPTION: {
+        if (msg.length < 16) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         const rxId = msg.readUInt16BE(10);
         const chOff = msg.readUInt16BE(12);
         const devOff = msg.readUInt16BE(14);
+        if (chOff < 16 || chOff >= msg.length || devOff < 16 || devOff >= msg.length) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         const ch = state.rxChannels.find((c) => c.id === rxId);
         if (!ch) {
           arcSocket.send(makeAck(seq, op, 0x0003), rinfo.port, rinfo.address);
@@ -197,6 +206,10 @@ function startVirtualDanteNode(
         return;
       }
       case ARC_OPCODES.CLEAR_SUBSCRIPTION: {
+        if (msg.length < 12) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         const rxId = msg.readUInt16BE(10);
         const ch = state.rxChannels.find((c) => c.id === rxId);
         if (ch) {
@@ -207,11 +220,19 @@ function startVirtualDanteNode(
         return;
       }
       case ARC_OPCODES.SET_DEVICE_NAME: {
+        if (msg.length < 11) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         state.name = readCString(msg, 10);
         arcSocket.send(makeAck(seq, op, 0x0000), rinfo.port, rinfo.address);
         return;
       }
       case ARC_OPCODES.SET_TX_CHANNEL_NAME: {
+        if (msg.length < 13) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         const id = msg.readUInt16BE(10);
         const ch = state.txChannels.find((c) => c.id === id);
         if (ch) ch.label = readCString(msg, 12);
@@ -219,6 +240,10 @@ function startVirtualDanteNode(
         return;
       }
       case ARC_OPCODES.SET_RX_CHANNEL_NAME: {
+        if (msg.length < 13) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         const id = msg.readUInt16BE(10);
         const ch = state.rxChannels.find((c) => c.id === id);
         if (ch) ch.label = readCString(msg, 12);
@@ -226,21 +251,37 @@ function startVirtualDanteNode(
         return;
       }
       case ARC_OPCODES.SET_SAMPLE_RATE: {
+        if (msg.length < 16) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         state.sampleRate = msg.readUInt32BE(12);
         arcSocket.send(makeAck(seq, op, 0x0000), rinfo.port, rinfo.address);
         return;
       }
       case ARC_OPCODES.SET_ENCODING: {
+        if (msg.length < 16) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         state.encodingBits = msg.readUInt32BE(12);
         arcSocket.send(makeAck(seq, op, 0x0000), rinfo.port, rinfo.address);
         return;
       }
       case ARC_OPCODES.SET_LATENCY: {
+        if (msg.length < 16) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         state.latencyUs = msg.readUInt32BE(12);
         arcSocket.send(makeAck(seq, op, 0x0000), rinfo.port, rinfo.address);
         return;
       }
       case ARC_OPCODES.SET_CLOCK_CONFIG: {
+        if (msg.length < 13) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         const flags = msg[10];
         state.preferredLeader = (flags & 0x01) !== 0;
         state.syncToExternal = (flags & 0x02) !== 0;
@@ -250,16 +291,28 @@ function startVirtualDanteNode(
         return;
       }
       case ARC_OPCODES.SET_AES67_CONFIG: {
+        if (msg.length < 13) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         state.aes67Enabled = msg[10] === 1;
         state.aes67Prefix = `${msg[11]}.${msg[12]}`;
         arcSocket.send(makeAck(seq, op, 0x0000), rinfo.port, rinfo.address);
         return;
       }
       case ARC_OPCODES.ADD_MULTICAST_FLOW: {
+        if (msg.length < 18) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
+        const count = msg[17];
+        if (msg.length < 18 + count * 2) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         const address = `${msg[10]}.${msg[11]}.${msg[12]}.${msg[13]}`;
         const port = msg.readUInt16BE(14);
         const isAes67 = msg[16] === 1;
-        const count = msg[17];
         const channelIds: number[] = [];
         for (let i = 0; i < count; i++) channelIds.push(msg.readUInt16BE(18 + i * 2));
         state.multicastFlows.push({ address, port, channelIds, isAes67 });
@@ -267,13 +320,25 @@ function startVirtualDanteNode(
         return;
       }
       case ARC_OPCODES.DELETE_MULTICAST_FLOW: {
+        if (msg.length < 14) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         const address = `${msg[10]}.${msg[11]}.${msg[12]}.${msg[13]}`;
         state.multicastFlows = state.multicastFlows.filter((f) => f.address !== address);
         arcSocket.send(makeAck(seq, op, 0x0000), rinfo.port, rinfo.address);
         return;
       }
       case ARC_OPCODES.SET_NETWORK_CONFIG: {
+        if (msg.length < 12) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         const dhcp = msg[11] === 1;
+        if (!dhcp && msg.length < 24) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         state.primaryDhcp = dhcp;
         if (!dhcp) {
           state.primaryIp = `${msg[12]}.${msg[13]}.${msg[14]}.${msg[15]}`;
@@ -284,16 +349,28 @@ function startVirtualDanteNode(
         return;
       }
       case ARC_OPCODES.SET_SWITCH_MODE: {
+        if (msg.length < 11) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         state.switchMode = msg[10] === 1 ? 'Redundant' : 'Switched';
         arcSocket.send(makeAck(seq, op, 0x0000), rinfo.port, rinfo.address);
         return;
       }
       case ARC_OPCODES.SET_IDENTIFY: {
+        if (msg.length < 11) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         state.identifying = msg[10] === 1;
         arcSocket.send(makeAck(seq, op, 0x0000), rinfo.port, rinfo.address);
         return;
       }
       case ARC_OPCODES.SET_DEVICE_LOCK: {
+        if (msg.length < 16) {
+          arcSocket.send(makeAck(seq, op, 0x0002), rinfo.port, rinfo.address);
+          return;
+        }
         state.locked = msg[10] === 1;
         state.pin = msg.subarray(12, 16).toString('ascii');
         arcSocket.send(makeAck(seq, op, 0x0000), rinfo.port, rinfo.address);
@@ -306,7 +383,7 @@ function startVirtualDanteNode(
 
   cmSocket.on('message', (msg, rinfo) => {
     if (msg.length < 8) return;
-    if (msg.readUInt16BE(0) !== CONMON_HEADER) return;
+    if (!resolveConMonLayout(msg.readUInt16BE(0))) return;
     const seq = msg.readUInt16BE(4);
     const op = msg.readUInt16BE(6);
     if (op === CONMON_TELEMETRY_OPCODE) {

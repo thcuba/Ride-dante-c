@@ -207,30 +207,46 @@ std::pair<bool, std::string> AudioBridgeManager::update_config(const json::Value
         next.rx_multicast_ip = ip;
     }
     if (body.contains("txPort")) {
-        int p = static_cast<int>(body.at_or_null("txPort").as_int(next.tx_port));
+        const auto& v = body.at_or_null("txPort");
+        if (!v.is_number()) return {false, "Porta RTP TX non valida."};
+        int p = static_cast<int>(v.as_int(-1));
         if (!aes67::is_valid_rtp_port(p)) return {false, "Porta RTP TX non valida."};
         next.tx_port = p;
     }
     if (body.contains("rxPort")) {
-        int p = static_cast<int>(body.at_or_null("rxPort").as_int(next.rx_port));
+        const auto& v = body.at_or_null("rxPort");
+        if (!v.is_number()) return {false, "Porta RTP RX non valida."};
+        int p = static_cast<int>(v.as_int(-1));
         if (!aes67::is_valid_rtp_port(p)) return {false, "Porta RTP RX non valida."};
         next.rx_port = p;
     }
     if (body.contains("sampleRate")) {
-        int sr = static_cast<int>(body.at_or_null("sampleRate").as_int(next.sample_rate));
+        const auto& v = body.at_or_null("sampleRate");
+        if (!v.is_number()) return {false, "Sample rate non supportato (44100/48000/88200/96000)."};
+        int sr = static_cast<int>(v.as_int(-1));
         if (!is_allowed_rate(sr)) return {false, "Sample rate non supportato (44100/48000/88200/96000)."};
         next.sample_rate = sr;
     }
     if (body.contains("quantumSamples")) {
-        int q = static_cast<int>(body.at_or_null("quantumSamples").as_int(next.quantum_samples));
+        const auto& v = body.at_or_null("quantumSamples");
+        if (!v.is_number()) return {false, "Buffer quantum non valido (32..1024)."};
+        int q = static_cast<int>(v.as_int(-1));
         if (!is_allowed_quantum(q)) return {false, "Buffer quantum non valido (32..1024)."};
         next.quantum_samples = q;
     }
     if (body.contains("txChannels")) {
-        next.tx_channels = std::clamp(static_cast<int>(body.at_or_null("txChannels").as_int(next.tx_channels)), 1, 32);
+        const auto& v = body.at_or_null("txChannels");
+        if (!v.is_number()) return {false, "Numero canali TX non valido (1-32)."};
+        int ch = static_cast<int>(v.as_int(-1));
+        if (ch < 1 || ch > 32) return {false, "Numero canali TX non valido (1-32)."};
+        next.tx_channels = ch;
     }
     if (body.contains("rxChannels")) {
-        next.rx_channels = std::clamp(static_cast<int>(body.at_or_null("rxChannels").as_int(next.rx_channels)), 1, 32);
+        const auto& v = body.at_or_null("rxChannels");
+        if (!v.is_number()) return {false, "Numero canali RX non valido (1-32)."};
+        int ch = static_cast<int>(v.as_int(-1));
+        if (ch < 1 || ch > 32) return {false, "Numero canali RX non valido (1-32)."};
+        next.rx_channels = ch;
     }
     if (body.contains("encoding")) {
         std::string e = body.at_or_null("encoding").as_string();
@@ -238,6 +254,9 @@ std::pair<bool, std::string> AudioBridgeManager::update_config(const json::Value
         next.encoding = e;
     }
 
+    if (next.backend != cfg_.backend) {
+        last_applied_path_.clear();
+    }
     cfg_ = std::move(next);
     updated_at_ = platform::iso_timestamp_now();
     last_message_ = "Configurazione bridge aggiornata.";
@@ -250,6 +269,9 @@ std::string AudioBridgeManager::resolve_config_path() const {
     std::filesystem::path base = (local && *local) ? local : ".";
     return (base / "DanteControlLinux" / "flexasio-aes67.toml").string();
 #else
+    if (cfg_.backend == BridgeBackend::WindowsAsioWasapi) {
+        return (std::filesystem::path("/tmp") / "flexasio-aes67.toml").string();
+    }
     const char* xdg = std::getenv("XDG_CONFIG_HOME");
     std::filesystem::path base;
     if (xdg && *xdg) {
@@ -257,6 +279,9 @@ std::string AudioBridgeManager::resolve_config_path() const {
     } else {
         const char* home = std::getenv("HOME");
         base = (home && *home) ? (std::filesystem::path(home) / ".config") : std::filesystem::path("/tmp");
+    }
+    if (cfg_.backend == BridgeBackend::Jack) {
+        return (base / "dante-control-linux" / "dante-aes67-jack.sh").string();
     }
     return (base / "pipewire" / "pipewire.conf.d" / "50-dante-aes67-vsc.conf").string();
 #endif
@@ -311,7 +336,9 @@ json::Value AudioBridgeManager::apply_bridge() {
     std::string content =
         (cfg_.backend == BridgeBackend::WindowsAsioWasapi)
             ? generate_windows_bridge_notes(cfg_)
-            : generate_pipewire_dropin_config(cfg_);
+            : (cfg_.backend == BridgeBackend::Jack)
+                ? generate_jack_startup_command(cfg_)
+                : generate_pipewire_dropin_config(cfg_);
 
     bool written = platform::write_text_file(cfg_path, content);
     updated_at_ = platform::iso_timestamp_now();

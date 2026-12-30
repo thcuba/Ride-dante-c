@@ -61,13 +61,13 @@ import {
 } from './aes67Engine.ts';
 import {
   ARC_OPCODES,
-  CONMON_HEADER,
   CONMON_TELEMETRY_OPCODE,
   decodeArcHeader,
   encodeConMonTelemetryReply,
   isAllowedDanteTargetIp,
   isAllowedMulticastIpv4,
   isValidDanteLabel,
+  resolveConMonLayout,
 } from './internal/danteWireLite.ts';
 
 
@@ -470,7 +470,7 @@ function makeArcReply(seq: number, opcode: number, status: number, payload: Buff
 }
 
 function readCString(buf: Buffer, offset: number): string {
-  if (offset >= buf.length) return '';
+  if (offset < 0 || offset >= buf.length) return '';
   const end = buf.indexOf(0, offset);
   return buf.toString('utf8', offset, end === -1 ? buf.length : end);
 }
@@ -1171,7 +1171,7 @@ class VirtualSoundcardManager {
             break;
           }
           case ARC_OPCODES.GET_TX_CHANNELS: {
-            const start = msg.length >= 14 ? msg.readUInt16BE(12) : 1;
+            const start = Math.max(1, msg.length >= 14 ? msg.readUInt16BE(12) : 1);
             const ids: number[] = [];
             for (let i = start; i <= Math.min(this.arcTxLabels.length, start + 15); i++) {
               ids.push(i);
@@ -1206,7 +1206,7 @@ class VirtualSoundcardManager {
             break;
           }
           case ARC_OPCODES.GET_RX_CHANNELS: {
-            const start = msg.length >= 14 ? msg.readUInt16BE(12) : 1;
+            const start = Math.max(1, msg.length >= 14 ? msg.readUInt16BE(12) : 1);
             const ids: number[] = [];
             for (let i = start; i <= Math.min(this.arcRxLabels.length, start + 15); i++) {
               ids.push(i);
@@ -1265,6 +1265,10 @@ class VirtualSoundcardManager {
             const rxId = msg.readUInt16BE(10);
             const chOff = msg.readUInt16BE(12);
             const devOff = msg.readUInt16BE(14);
+            if (chOff < 16 || chOff >= msg.length || devOff < 16 || devOff >= msg.length) {
+              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0002);
+              break;
+            }
             const txChannelLabel = readCString(msg, chOff);
             const txDeviceName = readCString(msg, devOff);
             if (
@@ -1354,7 +1358,7 @@ class VirtualSoundcardManager {
         const head = msg.readUInt16BE(0);
         const seq = msg.readUInt16BE(4);
         const op = msg.readUInt16BE(6);
-        if (head !== CONMON_HEADER || op !== CONMON_TELEMETRY_OPCODE) return;
+        if (!resolveConMonLayout(head) || op !== CONMON_TELEMETRY_OPCODE) return;
 
         const txLevelsDb: number[] = [];
         for (const rt of this.txRuntimes) {

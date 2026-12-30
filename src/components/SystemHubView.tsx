@@ -31,9 +31,15 @@ interface ActivatorModule {
   license: string;
   role: string;
   debianPackage: string;
-  availability: 'compiled_in' | 'runtime_so_present' | 'builtin_fallback';
+  availability:
+    | 'compiled_in'
+    | 'compiled-in'
+    | 'runtime_so_present'
+    | 'runtime-so-present'
+    | 'builtin_fallback'
+    | 'builtin-fallback';
   runtimeSoFound: boolean;
-  runtimeSoPath: string;
+  runtimeSoPath: string | null;
   activeBackend: string;
 }
 
@@ -185,9 +191,23 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
       }
       if (modRes.ok) {
         const m = await modRes.json();
-        setModules(Array.isArray(m.modules) ? m.modules : []);
-        if (m.summary) setModulesSummary(m.summary);
+        const list = Array.isArray(m.modules) ? (m.modules as ActivatorModule[]) : [];
+        setModules(list);
+        if (m.summary && typeof m.summary === 'object') {
+          setModulesSummary(m.summary);
+        } else if (typeof m.totalCount === 'number' || typeof m.compiledInCount === 'number') {
+          const total = typeof m.totalCount === 'number' ? m.totalCount : list.length;
+          const compiledIn = typeof m.compiledInCount === 'number' ? m.compiledInCount : 0;
+          const runtimeSoPresent = typeof m.runtimeSoCount === 'number' ? m.runtimeSoCount : 0;
+          setModulesSummary({
+            total,
+            compiledIn,
+            runtimeSoPresent,
+            builtinFallback: Math.max(0, total - compiledIn - runtimeSoPresent),
+          });
+        }
         if (typeof m.audinateUrl === 'string') setAudinateUrl(m.audinateUrl);
+        else if (typeof m.sourceUrl === 'string') setAudinateUrl(m.sourceUrl);
       }
     } catch {
       onNotify('Impossibile leggere lo stato di sistema dal backend.', 'warn');
@@ -461,13 +481,18 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
   };
 
   const availabilityLabel = (a: ActivatorModule['availability']) => {
-    if (a === 'runtime_so_present') return 'Runtime .so';
-    if (a === 'compiled_in') return 'Attivo';
+    if (a === 'runtime_so_present' || a === 'runtime-so-present') return 'Runtime .so';
+    if (a === 'compiled_in' || a === 'compiled-in') return 'Attivo';
     return 'Fallback C++';
   };
 
   const availabilityColor = (a: ActivatorModule['availability']) => {
-    if (a === 'runtime_so_present' || a === 'compiled_in') {
+    if (
+      a === 'runtime_so_present' ||
+      a === 'runtime-so-present' ||
+      a === 'compiled_in' ||
+      a === 'compiled-in'
+    ) {
       return 'text-emerald-700 dark:text-emerald-400';
     }
     return 'text-slate-500 dark:text-slate-400';

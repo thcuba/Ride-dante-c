@@ -9,11 +9,13 @@
 #include <thread>
 #include <vector>
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
+#ifndef _WIN32
+#  include <arpa/inet.h>
+#  include <netinet/in.h>
+#  include <sys/socket.h>
+#  include <sys/time.h>
+#  include <unistd.h>
+#endif
 
 #include "dante/activator_modules.hpp"
 #include "dante/aes67_engine.hpp"
@@ -27,13 +29,6 @@
 #include "dante/update.hpp"
 #include "dante/vsoundcard_service.hpp"
 #include "dante/wire.hpp"
-
-#ifndef _WIN32
-#  include <arpa/inet.h>
-#  include <netinet/in.h>
-#  include <sys/socket.h>
-#  include <unistd.h>
-#endif
 
 namespace {
 
@@ -124,6 +119,61 @@ void test_wire() {
 
     auto mdns_q = build_mdns_ptr_query_bytes("_netaudio-arc._udp.local");
     check(mdns_q.size() > 12 && mdns_q[5] == 1, "mDNS PTR query built");
+
+    // ARC / ConMon layout version table & nearest-known-at-or-below fallback
+    auto l_legacy = resolve_arc_layout(0x2729);
+    auto l_def = resolve_arc_layout(0x27ff);
+    auto l_2809 = resolve_arc_layout(0x2809);
+    auto l_fb_280e = resolve_arc_layout(0x280e);
+    auto l_fb_2750 = resolve_arc_layout(0x2750);
+    check(l_legacy && l_legacy->exact && !l_legacy->fallback && std::string(l_legacy->profile.id) == "arc-legacy-2729", "ARC exact 0x2729");
+    check(l_def && l_def->exact && std::string(l_def->profile.id) == "arc-27ff", "ARC exact 0x27FF");
+    check(l_2809 && l_2809->exact && std::string(l_2809->profile.id) == "arc-2809", "ARC exact 0x2809");
+    check(l_fb_280e && !l_fb_280e->exact && l_fb_280e->fallback && std::string(l_fb_280e->profile.id) == "arc-2809", "ARC fallback 0x280E -> 0x2809");
+    check(l_fb_2750 && l_fb_2750->fallback && std::string(l_fb_2750->profile.id) == "arc-legacy-2729", "ARC fallback 0x2750 -> 0x2729");
+    auto l_fb_272a = resolve_arc_layout(0x272a);
+    auto l_fb_2800 = resolve_arc_layout(0x2800);
+    auto l_fb_28ff = resolve_arc_layout(0x28ff);
+    check(l_fb_272a && l_fb_272a->fallback && std::string(l_fb_272a->profile.id) == "arc-legacy-2729", "ARC fallback 0x272A -> 0x2729");
+    check(l_fb_2800 && l_fb_2800->fallback && std::string(l_fb_2800->profile.id) == "arc-27ff", "ARC fallback 0x2800 -> 0x27FF");
+    check(l_fb_28ff && l_fb_28ff->fallback && std::string(l_fb_28ff->profile.id) == "arc-2809", "ARC fallback 0x28FF -> 0x2809");
+    check(!resolve_arc_layout(0x2700).has_value(), "ARC reject 0x2700 below minimum 0x2729");
+    check(!resolve_arc_layout(0x2728).has_value(), "ARC reject 0x2728 just below 0x2729");
+    check(!resolve_arc_layout(0x4e4f).has_value(), "ARC reject non-ARC garbage");
+    check(!resolve_arc_layout(0x2900).has_value(), "ARC reject out-of-range 0x2900");
+
+    auto reply_280e = count_reply;
+    reply_280e[0] = 0x28;
+    reply_280e[1] = 0x0e;
+    auto hdr_280e = decode_arc_header(reply_280e);
+    check(hdr_280e.valid && hdr_280e.protocol_version == 0x280e && hdr_280e.layout_id == "arc-2809" && hdr_280e.layout_fallback, "ARC header fallback metadata");
+    auto counts_280e = decode_arc_channel_count_reply(reply_280e);
+    check(counts_280e.has_value() && counts_280e->first == 8 && counts_280e->second == 4, "ARC count decode with 0x280E fallback");
+
+    auto cm_ok = resolve_conmon_layout(0xffff);
+    check(cm_ok && cm_ok->exact && std::string(cm_ok->profile.id) == "conmon-dcl-ffff", "ConMon exact 0xFFFF");
+    check(!resolve_conmon_layout(0x1234).has_value(), "ConMon reject unknown header");
+
+    // Reject header/table-aliasing string pool offsets
+    auto bad_tx = make_arc_reply(1, arc_opcode::GET_TX_CHANNELS, 0x0000, {0x00, 0x01, 0x00, 0x01, 0x00, 0x02, 'A', 0});
+    auto bad_tx_res = decode_arc_tx_channels_reply(bad_tx);
+    check(bad_tx_res.size() == 1 && bad_tx_res[0].id == 1 && bad_tx_res[0].label == "01", "ARC TX rejects header-aliasing offset");
+
+    auto bad_rx = make_arc_reply(2, arc_opcode::GET_RX_CHANNELS, 0x0000, {0x00, 0x01, 0x00, 0x01, 0x00, 0x02, 0x00, 0x04, 0x00, 0x0c, 'B', 0});
+    auto bad_rx_res = decode_arc_rx_channels_reply(bad_rx);
+    check(bad_rx_res.size() == 1 && bad_rx_res[0].id == 1 && bad_rx_res[0].label == "01" &&
+          !bad_rx_res[0].tx_channel_label.has_value() && !bad_rx_res[0].tx_device_name.has_value(),
+          "ARC RX rejects header/table-aliasing offsets");
+
+    // Reject nullptr header safely and reject NACK status codes on all ARC reply decoders
+    auto null_hdr = decode_arc_header(nullptr, 10);
+    check(!null_hdr.valid && null_hdr.length == 0, "ARC header nullptr guard");
+    auto nack_name = make_arc_reply(3, arc_opcode::GET_DEVICE_NAME, 0x0002, {'E', 'R', 'R', 0});
+    check(!decode_arc_device_name_reply(nack_name).has_value(), "ARC device name rejects NACK");
+    auto nack_tx = make_arc_reply(4, arc_opcode::GET_TX_CHANNELS, 0x0002, {0x00, 0x01, 0x00, 0x01, 0x00, 0x10, 'A', 0});
+    check(decode_arc_tx_channels_reply(nack_tx).empty(), "ARC TX rejects NACK");
+    auto nack_rx = make_arc_reply(5, arc_opcode::GET_RX_CHANNELS, 0x0002, {0x00, 0x01, 0x00, 0x01, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 'B', 0});
+    check(decode_arc_rx_channels_reply(nack_rx).empty(), "ARC RX rejects NACK");
 }
 
 void test_subnet_scanner() {

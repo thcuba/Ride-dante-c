@@ -22,6 +22,8 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { Router } from 'express';
 import {
+  decodeArcHeader,
+  decodeConMonTelemetryReply,
   encodeArcGetDeviceName,
   encodeConMonTelemetryRequest,
   isAllowedDanteTargetIp,
@@ -367,12 +369,15 @@ function generateWindowsProfile(cfg: AudioBridgeConfig): string {
   ].join('\n');
 }
 
-function resolveBridgeConfigPath(): string {
-  if (isWindowsPlatform()) {
+function resolveBridgeConfigPath(backend: BridgeBackend): string {
+  if (backend === 'windows_asio_wasapi' || isWindowsPlatform()) {
     const base = process.env.LOCALAPPDATA || process.cwd();
     return path.join(base, 'DanteControlLinux', 'flexasio-aes67.toml');
   }
   const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir() || '/tmp', '.config');
+  if (backend === 'jack') {
+    return path.join(base, 'dante-control-linux', 'dante-aes67-jack.sh');
+  }
   return path.join(base, 'pipewire', 'pipewire.conf.d', '50-dante-aes67-vsc.conf');
 }
 
@@ -393,14 +398,57 @@ class AudioBridgeState {
     packetTimeMs: 1.0,
     encoding: 'L24',
   };
-  configPath = resolveBridgeConfigPath();
+  configPath = resolveBridgeConfigPath(isWindowsPlatform() ? 'windows_asio_wasapi' : 'pipewire');
   message = 'Bridge pronto (nessun file di configurazione ancora applicato).';
   updatedAt = new Date().toISOString();
+  private cachedBinaries: {
+    checkedAt: number;
+    pipewire: boolean;
+    pwCli: boolean;
+    pwDump: boolean;
+    pwLoopback: boolean;
+    pwJack: boolean;
+    pactl: boolean;
+    jackd: boolean;
+    jackLsp: boolean;
+    ptp4l: boolean;
+  } | null = null;
 
   getPreview(): string {
     if (this.config.backend === 'jack') return generateJackScript(this.config);
     if (this.config.backend === 'windows_asio_wasapi') return generateWindowsProfile(this.config);
     return generatePipeWireDropin(this.config);
+  }
+
+  private async getBinaryAvailability() {
+    const now = Date.now();
+    if (this.cachedBinaries && now - this.cachedBinaries.checkedAt < 30_000) {
+      return this.cachedBinaries;
+    }
+    const [pipewire, pwCli, pwDump, pwLoopback, pwJack, pactl, jackd, jackLsp, ptp4l] = await Promise.all([
+      commandExistsOnPlatform('pipewire', 1000),
+      commandExistsOnPlatform('pw-cli', 1000),
+      commandExistsOnPlatform('pw-dump', 1000),
+      commandExistsOnPlatform('pw-loopback', 1000),
+      commandExistsOnPlatform('pw-jack', 1000),
+      commandExistsOnPlatform('pactl', 1000),
+      commandExistsOnPlatform('jackd', 1000),
+      commandExistsOnPlatform('jack_lsp', 1000),
+      commandExistsOnPlatform('ptp4l', 1000),
+    ]);
+    this.cachedBinaries = {
+      checkedAt: now,
+      pipewire,
+      pwCli,
+      pwDump,
+      pwLoopback,
+      pwJack,
+      pactl,
+      jackd,
+      jackLsp,
+      ptp4l,
+    };
+    return this.cachedBinaries;
   }
 
   async detectToolsAndNodes() {
@@ -425,17 +473,8 @@ class AudioBridgeState {
       };
     }
 
-    const [pipewire, pwCli, pwDump, pwLoopback, pwJack, pactl, jackd, jackLsp, ptp4l] = await Promise.all([
-      commandExistsOnPlatform('pipewire', 1000),
-      commandExistsOnPlatform('pw-cli', 1000),
-      commandExistsOnPlatform('pw-dump', 1000),
-      commandExistsOnPlatform('pw-loopback', 1000),
-      commandExistsOnPlatform('pw-jack', 1000),
-      commandExistsOnPlatform('pactl', 1000),
-      commandExistsOnPlatform('jackd', 1000),
-      commandExistsOnPlatform('jack_lsp', 1000),
-      commandExistsOnPlatform('ptp4l', 1000),
-    ]);
+    const { pipewire, pwCli, pwDump, pwLoopback, pwJack, pactl, jackd, jackLsp, ptp4l } =
+      await this.getBinaryAvailability();
 
     let pipewireDaemonActive = false;
     let jackDaemonActive = false;
@@ -785,16 +824,27 @@ export function createSystemRouter(deps: SystemRouterDeps, getWsHub?: () => Live
       next.quantumSamples = q;
     }
     if (body.txChannels !== undefined) {
-      next.txChannels = Math.max(1, Math.min(32, Math.floor(Number(body.txChannels) || 8)));
+      const ch = Number(body.txChannels);
+      if (!Number.isFinite(ch) || !Number.isInteger(ch) || ch < 1 || ch > 32) {
+        res.status(400).json({ error: 'Numero canali TX non valido (1-32).' });
+        return;
+      }
+      next.txChannels = ch;
     }
     if (body.rxChannels !== undefined) {
-      next.rxChannels = Math.max(1, Math.min(32, Math.floor(Number(body.rxChannels) || 8)));
+      const ch = Number(body.rxChannels);
+      if (!Number.isFinite(ch) || !Number.isInteger(ch) || ch < 1 || ch > 32) {
+        res.status(400).json({ error: 'Numero canali RX non valido (1-32).' });
+        return;
+      }
+      next.rxChannels = ch;
     }
     if (body.encoding === 'L16' || body.encoding === 'L24') {
       next.encoding = body.encoding;
     }
 
     sharedBridge.config = next;
+    sharedBridge.configPath = resolveBridgeConfigPath(next.backend);
     sharedBridge.updatedAt = new Date().toISOString();
     sharedBridge.message = 'Configurazione bridge aggiornata.';
     const status = await sharedBridge.getStatus();
@@ -803,11 +853,14 @@ export function createSystemRouter(deps: SystemRouterDeps, getWsHub?: () => Live
   });
 
   router.post('/audio-bridge/apply', async (_req, res) => {
+    const backend = sharedBridge.config.backend;
     const content =
-      sharedBridge.config.backend === 'windows_asio_wasapi'
+      backend === 'windows_asio_wasapi'
         ? generateWindowsProfile(sharedBridge.config)
-        : generatePipeWireDropin(sharedBridge.config);
-    const targetPath = resolveBridgeConfigPath();
+        : backend === 'jack'
+          ? generateJackScript(sharedBridge.config)
+          : generatePipeWireDropin(sharedBridge.config);
+    const targetPath = resolveBridgeConfigPath(backend);
     sharedBridge.configPath = targetPath;
     sharedBridge.updatedAt = new Date().toISOString();
 
@@ -953,8 +1006,19 @@ export function createSystemRouter(deps: SystemRouterDeps, getWsHub?: () => Live
     // 2. ARC probe
     const seq = crypto.randomInt(1, 0xfffe);
     const arcRes = await deps.sendArcExchange(targetIp, arcPort, encodeArcGetDeviceName(seq), 700);
-    if (arcRes.status === 'reply') {
-      push('arc_probe', `Test rapido ARC UDP (${arcPort})`, 'pass', `Risposta ARC ricevuta da ${targetIp}:${arcPort}.`, arcRes.rttMs);
+    if (arcRes.status === 'reply' && arcRes.rxBuf) {
+      const arcHdr = decodeArcHeader(arcRes.rxBuf);
+      if (arcHdr.valid) {
+        push('arc_probe', `Test rapido ARC UDP (${arcPort})`, 'pass', `Risposta ARC valida ricevuta da ${targetIp}:${arcPort}.`, arcRes.rttMs);
+      } else {
+        push(
+          'arc_probe',
+          `Test rapido ARC UDP (${arcPort})`,
+          'warn',
+          `Risposta UDP ricevuta su ${targetIp}:${arcPort} ma header Dante ARC non valido.`,
+          arcRes.rttMs
+        );
+      }
     } else {
       push(
         'arc_probe',
@@ -967,14 +1031,25 @@ export function createSystemRouter(deps: SystemRouterDeps, getWsHub?: () => Live
 
     // 3. ConMon telemetry poll
     const cmRes = await deps.sendArcExchange(targetIp, conmonPort, encodeConMonTelemetryRequest(seq + 1), 700);
-    if (cmRes.status === 'reply') {
-      push(
-        'conmon_telemetry',
-        `Telemetria ConMon UDP (${conmonPort})`,
-        'pass',
-        `Pacchetto ConMon valido ricevuto da ${targetIp}:${conmonPort}.`,
-        cmRes.rttMs
-      );
+    if (cmRes.status === 'reply' && cmRes.rxBuf) {
+      const decodedTelemetry = decodeConMonTelemetryReply(cmRes.rxBuf);
+      if (decodedTelemetry) {
+        push(
+          'conmon_telemetry',
+          `Telemetria ConMon UDP (${conmonPort})`,
+          'pass',
+          `Pacchetto ConMon valido ricevuto da ${targetIp}:${conmonPort} (${decodedTelemetry.temperatureC.toFixed(1)} °C).`,
+          cmRes.rttMs
+        );
+      } else {
+        push(
+          'conmon_telemetry',
+          `Telemetria ConMon UDP (${conmonPort})`,
+          'warn',
+          `Risposta UDP ricevuta su ${targetIp}:${conmonPort} ma formato telemetria ConMon non riconosciuto.`,
+          cmRes.rttMs
+        );
+      }
     } else {
       push(
         'conmon_telemetry',

@@ -9,6 +9,8 @@ import {
   isAllowedMulticastIpv4,
   isStrictIpv4,
   isValidDanteLabel,
+  resolveArcLayout,
+  resolveConMonLayout,
 } from './danteWireLite.ts';
 import {
   canInspectProcModules,
@@ -63,6 +65,61 @@ test('danteWireLite decodes ARC header and encodes ConMon telemetry reply', () =
   assert.equal(cm[66], 2);
   assert.equal(cm[67], 2);
   assert.equal(view.getInt8(68), -20);
+});
+
+test('danteWireLite resolves ARC/ConMon layout profiles and nearest-lower fallback', () => {
+  assert.equal(resolveArcLayout(0x2729)?.profile.id, 'arc-legacy-2729');
+  assert.equal(resolveArcLayout(0x2729)?.fallback, false);
+  assert.equal(resolveArcLayout(0x272a)?.profile.id, 'arc-legacy-2729');
+  assert.equal(resolveArcLayout(0x272a)?.fallback, true);
+  assert.equal(resolveArcLayout(0x27ff)?.profile.id, 'arc-27ff');
+  assert.equal(resolveArcLayout(0x2800)?.profile.id, 'arc-27ff');
+  assert.equal(resolveArcLayout(0x2800)?.fallback, true);
+  assert.equal(resolveArcLayout(0x2809)?.profile.id, 'arc-2809');
+  assert.equal(resolveArcLayout(0x2809)?.exact, true);
+  assert.equal(resolveArcLayout(0x280e)?.profile.id, 'arc-2809');
+  assert.equal(resolveArcLayout(0x280e)?.fallback, true);
+  assert.equal(resolveArcLayout(0x28ff)?.profile.id, 'arc-2809');
+  assert.equal(resolveArcLayout(0x28ff)?.fallback, true);
+  assert.equal(resolveArcLayout(0x2700), undefined);
+  assert.equal(resolveArcLayout(0x2728), undefined);
+  assert.equal(resolveArcLayout(0x2900), undefined);
+  assert.equal(resolveArcLayout(0x4e4f), undefined);
+
+  const fallbackHdr = decodeArcHeader(new Uint8Array([0x28, 0x0e, 0x00, 0x0a, 0x00, 0x09, 0x10, 0x02, 0x00, 0x00]));
+  assert.equal(fallbackHdr.valid, true);
+  assert.equal(fallbackHdr.layoutId, 'arc-2809');
+  assert.equal(fallbackHdr.layoutFallback, true);
+  assert.equal(fallbackHdr.protocolVersion, 0x280e);
+
+  assert.equal(resolveConMonLayout(CONMON_HEADER)?.profile.id, 'conmon-dcl-ffff');
+  assert.equal(resolveConMonLayout(0x1234), undefined);
+  for (const bad of [NaN, Infinity, -1, 0x27ff + 0.5, 0x1ffff]) {
+    assert.equal(resolveArcLayout(bad), undefined);
+    assert.equal(resolveConMonLayout(bad), undefined);
+  }
+
+  const nanCm = encodeConMonTelemetryReply(8, {
+    temperatureC: 35,
+    uptimeHours: 1,
+    offsetUs: 0,
+    jitterUs: 0,
+    frequencyOffsetPpm: 0,
+    primaryLinkUp: true,
+    secondaryLinkUp: false,
+    primarySpeedMbps: 1000,
+    secondarySpeedMbps: 0,
+    rxErrors: 0,
+    txErrors: 0,
+    crcErrors: 0,
+    droppedPackets: 0,
+    latencyHistogram: [100, 0, 0, 0, 0, 0],
+    txLevelsDb: [Number.NaN],
+    rxLevelsDb: [Number.NEGATIVE_INFINITY],
+  });
+  const nanView = new DataView(nanCm.buffer, nanCm.byteOffset, nanCm.byteLength);
+  assert.equal(nanView.getInt8(68), -96);
+  assert.equal(nanView.getInt8(69), -96);
 });
 
 test('platformLite detects platform tools safely', () => {
