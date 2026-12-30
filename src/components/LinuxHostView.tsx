@@ -131,7 +131,6 @@ export function LinuxHostView({
   useEffect(() => {
     loadInterfaces();
     onRefreshPresets();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const runNetworkScan = async () => {
