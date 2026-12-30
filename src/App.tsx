@@ -1304,6 +1304,9 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F4F5F7] dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3]">
+      <a href="#main-content" className="skip-link">
+        Salta al contenuto principale
+      </a>
       <TopBar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -1344,7 +1347,7 @@ export default function App() {
             }}
             aria-pressed={liveUdpEnabled}
             title="Attiva o sospendi l'invio reale dei pacchetti Dante ARC su UDP 4440"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-md border whitespace-nowrap transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-md border whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer ${
               liveUdpEnabled
                 ? 'text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/50'
                 : 'text-slate-600 dark:text-slate-400 border-slate-200 dark:border-[#2B3340] bg-transparent hover:bg-slate-200/60 dark:hover:bg-[#1C222B]'
@@ -1356,9 +1359,9 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowAddDevice(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#1C222B] rounded-md whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#1C222B] rounded-md whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             Nuovo Nodo
           </button>
           <GuideMenu />
@@ -1367,16 +1370,16 @@ export default function App() {
             onClick={() => setDarkMode((v) => !v)}
             aria-label={darkMode ? 'Attiva tema chiaro' : 'Attiva tema scuro studio'}
             title={darkMode ? 'Tema chiaro' : 'Tema scuro studio'}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#1C222B] rounded-md whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#1C222B] rounded-md whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
           >
-            {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            {darkMode ? <Sun className="w-3.5 h-3.5" aria-hidden="true" /> : <Moon className="w-3.5 h-3.5" aria-hidden="true" />}
             {darkMode ? 'Chiaro' : 'Scuro'}
           </button>
         </div>
       </div>
 
       {/* Main Content Canvas */}
-      <main className="flex-1 p-5 max-w-[1680px] w-full mx-auto">
+      <main id="main-content" tabIndex={-1} className="flex-1 p-5 max-w-[1680px] w-full mx-auto focus:outline-none">
         {activeTab === 'routing' && (
           <RoutingMatrix
             devices={devices}
@@ -1397,7 +1400,7 @@ export default function App() {
 
         <Suspense
           fallback={
-            <div className="py-12 text-center text-[13px] text-slate-500 dark:text-slate-400">
+            <div role="status" aria-live="polite" className="py-12 text-center text-[13px] text-slate-500 dark:text-slate-400">
               Caricamento vista…
             </div>
           }
@@ -1534,7 +1537,7 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-label="Salva Preset Dante"
-          className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4 overscroll-contain"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowSavePresetModal(false);
           }}
@@ -1551,9 +1554,9 @@ export default function App() {
                 type="button"
                 onClick={() => setShowSavePresetModal(false)}
                 aria-label="Chiudi salvataggio preset"
-                className="p-1 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 rounded"
+                className="p-1 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
             <p className="text-[12.5px] text-slate-600 dark:text-slate-400">
@@ -1565,28 +1568,38 @@ export default function App() {
               </label>
               <input
                 id="preset-name-input"
+                name="preset-name"
                 type="text"
                 autoFocus
+                autoComplete="off"
+                spellCheck={false}
                 maxLength={64}
+                aria-invalid={presetSaveError ? true : undefined}
+                aria-describedby={presetSaveError ? 'preset-name-error' : undefined}
                 value={presetNameDraft}
-                onChange={(e) => setPresetNameDraft(e.target.value)}
-                className="px-3 py-2 text-[13px] font-mono bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md"
+                onChange={(e) => {
+                  setPresetNameDraft(e.target.value);
+                  if (presetSaveError) setPresetSaveError(null);
+                }}
+                className="px-3 py-2 text-[13px] font-mono bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               />
               {presetSaveError && (
-                <p className="text-[12px] text-red-700 dark:text-red-400">{presetSaveError}</p>
+                <p id="preset-name-error" role="alert" className="text-[12px] text-red-700 dark:text-red-400">
+                  {presetSaveError}
+                </p>
               )}
             </div>
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setShowSavePresetModal(false)}
-                className="px-3 py-1.5 text-[12.5px] font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-[#2B3340] rounded-md hover:bg-slate-50 dark:hover:bg-[#1C222B]"
+                className="px-3 py-1.5 text-[12.5px] font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-[#2B3340] rounded-md hover:bg-slate-50 dark:hover:bg-[#1C222B] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               >
                 Annulla
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 text-[12.5px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 rounded-md"
+                className="px-4 py-1.5 text-[12.5px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               >
                 Salva Preset
               </button>
@@ -1600,13 +1613,23 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg border text-[12.5px] font-medium shadow-md max-w-md ${
+          className={`fixed bottom-5 right-5 z-50 flex items-start gap-2.5 pl-4 pr-2.5 py-2.5 rounded-lg border text-[12.5px] font-medium shadow-md max-w-md ${
             toast.tone === 'warn'
               ? 'bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
               : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 border-slate-800 dark:border-slate-300'
           }`}
         >
-          {toast.message}
+          <span className="py-0.5">{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Chiudi notifica"
+            className={`shrink-0 p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
+              toast.tone === 'warn' ? 'text-amber-800 dark:text-amber-300' : 'text-slate-300 dark:text-slate-600'
+            }`}
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
         </div>
       )}
     </div>

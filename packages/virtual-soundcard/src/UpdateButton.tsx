@@ -204,7 +204,7 @@ export function UpdateButton({ onNotify }: { onNotify: NotifyFn }) {
   if (phase === 'checking') {
     return (
       <button type="button" disabled title="Verifica aggiornamenti in corso…" className={`${baseClass} border-slate-200 dark:border-[#2B3340] text-slate-500 dark:text-slate-400`}>
-        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
         Verifica…
       </button>
     );
@@ -230,7 +230,7 @@ export function UpdateButton({ onNotify }: { onNotify: NotifyFn }) {
         : `Aggiornamento a ${targetVersionRef.current ?? check?.latestVersion ?? ''} in corso…`;
     return (
       <button type="button" disabled title={title} className={`${baseClass} border-cyan-800 dark:border-cyan-500 text-white bg-cyan-800 dark:bg-cyan-300 dark:text-slate-950 opacity-90 cursor-wait font-semibold`}>
-        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
         {label}
       </button>
     );
@@ -244,7 +244,7 @@ export function UpdateButton({ onNotify }: { onNotify: NotifyFn }) {
         title={error ?? 'Verifica aggiornamenti non riuscita. Clicca per riprovare.'}
         className={`${baseClass} border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100/70 dark:hover:bg-amber-950/50`}
       >
-        <AlertTriangle className="w-3.5 h-3.5" />
+        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
         Aggiorna
       </button>
     );
@@ -259,7 +259,7 @@ export function UpdateButton({ onNotify }: { onNotify: NotifyFn }) {
           title={`Aggiorna dalla versione ${check.currentVersion} alla ${check.latestVersion}`}
           className={`${baseClass} border-cyan-800 dark:border-cyan-500 text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-300 dark:text-slate-950 dark:hover:bg-cyan-200 font-semibold shadow-sm`}
         >
-          <ArrowUpCircle className="w-3.5 h-3.5" />
+          <ArrowUpCircle className="w-3.5 h-3.5" aria-hidden="true" />
           Aggiorna a {check.latestVersion}
         </button>
       );
@@ -271,7 +271,7 @@ export function UpdateButton({ onNotify }: { onNotify: NotifyFn }) {
         title={check.selfUpdateReason ?? 'Aggiornamento automatico non disponibile.'}
         className={`${baseClass} border-slate-200 dark:border-[#2B3340] text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1E2530]`}
       >
-        <ArrowUpCircle className="w-3.5 h-3.5" />
+        <ArrowUpCircle className="w-3.5 h-3.5" aria-hidden="true" />
         Aggiorna a {check.latestVersion}
       </button>
     );
@@ -285,7 +285,7 @@ export function UpdateButton({ onNotify }: { onNotify: NotifyFn }) {
       title="Nessun aggiornamento disponibile: clicca per verificare di nuovo"
       className={`${baseClass} border-slate-200 dark:border-[#2B3340] text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30`}
     >
-      <CheckCircle2 className="w-3.5 h-3.5" />
+      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
       Aggiornato{currentLabel}
     </button>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { DanteDevice, SampleRate } from '../types/dante';
 import { validateDeviceName, validateIpv4 } from '../utils/danteEngine';
@@ -22,6 +22,9 @@ export function AddDeviceModal({ existingDevices, onClose, onAdd }: AddDeviceMod
   const [ip, setIp] = useState(`192.168.10.${60 + existingDevices.length}`);
   const [sampleRate, setSampleRate] = useState<SampleRate>(48000);
   const [error, setError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<'name' | 'ip' | null>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const ipInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -39,10 +42,14 @@ export function AddDeviceModal({ existingDevices, onClose, onAdd }: AddDeviceMod
     );
     if (!nameCheck.valid) {
       setError(nameCheck.error ?? 'Nome non valido.');
+      setErrorField('name');
+      nameInputRef.current?.focus();
       return;
     }
     if (!validateIpv4(ip)) {
       setError('Indirizzo IPv4 non valido.');
+      setErrorField('ip');
+      ipInputRef.current?.focus();
       return;
     }
 
@@ -133,7 +140,7 @@ export function AddDeviceModal({ existingDevices, onClose, onAdd }: AddDeviceMod
       role="dialog"
       aria-modal="true"
       aria-label="Aggiungi Dispositivo Dante"
-      className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4 overscroll-contain"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -150,9 +157,9 @@ export function AddDeviceModal({ existingDevices, onClose, onAdd }: AddDeviceMod
             type="button"
             onClick={onClose}
             aria-label="Chiudi finestra"
-            className="text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 p-1"
+            className="p-1 rounded text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -163,9 +170,10 @@ export function AddDeviceModal({ existingDevices, onClose, onAdd }: AddDeviceMod
             </label>
             <select
               id="add-tpl"
+              name="device-template"
               value={templateId}
               onChange={(e) => setTemplateId(e.target.value)}
-              className="px-3 py-1.5 text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md"
+              className="px-3 py-1.5 text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             >
               {TEMPLATES.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -181,10 +189,22 @@ export function AddDeviceModal({ existingDevices, onClose, onAdd }: AddDeviceMod
             </label>
             <input
               id="add-name"
+              ref={nameInputRef}
+              name="device-name"
               type="text"
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={errorField === 'name' ? true : undefined}
+              aria-describedby={errorField === 'name' ? 'add-device-error' : undefined}
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="px-3 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md"
+              onChange={(e) => {
+                setName(e.target.value);
+                if (errorField === 'name') {
+                  setError(null);
+                  setErrorField(null);
+                }
+              }}
+              className="px-3 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             />
           </div>
 
@@ -195,10 +215,23 @@ export function AddDeviceModal({ existingDevices, onClose, onAdd }: AddDeviceMod
               </label>
               <input
                 id="add-ip"
+                ref={ipInputRef}
+                name="device-ip"
                 type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={errorField === 'ip' ? true : undefined}
+                aria-describedby={errorField === 'ip' ? 'add-device-error' : undefined}
                 value={ip}
-                onChange={(e) => setIp(e.target.value)}
-                className="px-3 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md"
+                onChange={(e) => {
+                  setIp(e.target.value);
+                  if (errorField === 'ip') {
+                    setError(null);
+                    setErrorField(null);
+                  }
+                }}
+                className="px-3 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               />
             </div>
             <div className="flex flex-col gap-1">
@@ -207,9 +240,10 @@ export function AddDeviceModal({ existingDevices, onClose, onAdd }: AddDeviceMod
               </label>
               <select
                 id="add-sr"
+                name="device-sample-rate"
                 value={sampleRate}
                 onChange={(e) => setSampleRate(Number(e.target.value) as SampleRate)}
-                className="px-3 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md"
+                className="px-3 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               >
                 <option value={44100}>44.1 kHz</option>
                 <option value={48000}>48 kHz</option>
@@ -219,19 +253,23 @@ export function AddDeviceModal({ existingDevices, onClose, onAdd }: AddDeviceMod
             </div>
           </div>
 
-          {error && <p className="text-[12px] text-red-700 dark:text-red-400">{error}</p>}
+          {error && (
+            <p id="add-device-error" role="alert" className="text-[12px] text-red-700 dark:text-red-400">
+              {error}
+            </p>
+          )}
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#2B3340]">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 text-[12.5px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1C222B] rounded-md"
+              className="px-3.5 py-1.5 text-[12.5px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1C222B] rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             >
               Annulla
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 text-[12.5px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 rounded-md"
+              className="px-4 py-1.5 text-[12.5px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             >
               Aggiungi
             </button>

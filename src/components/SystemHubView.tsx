@@ -500,7 +500,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
               wsConnected ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
             }`}
           >
-            <Wifi className="w-3.5 h-3.5" />
+            <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
             WS /ws/live: {wsConnected ? 'Connesso' : 'Fallback HTTP'}
           </span>
           <span aria-hidden="true" className="hidden sm:inline text-slate-400">·</span>
@@ -510,9 +510,9 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
           <button
             type="button"
             onClick={() => void loadSystemData()}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-md border border-slate-200 dark:border-[#2B3340] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1C222B]"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-md border border-slate-200 dark:border-[#2B3340] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1C222B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             Aggiorna
           </button>
         </div>
@@ -535,7 +535,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
               type="button"
               disabled={bridgeBusy || !bridgeDraft}
               onClick={() => void handleSaveBridgeConfig(false)}
-              className="px-3 py-1.5 text-[12px] font-medium rounded-md border border-slate-200 dark:border-[#2B3340] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C222B] disabled:opacity-50"
+              className="px-3 py-1.5 text-[12px] font-medium rounded-md border border-slate-200 dark:border-[#2B3340] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C222B] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
             >
               Salva parametri
             </button>
@@ -543,7 +543,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
               type="button"
               disabled={bridgeBusy || !bridgeDraft}
               onClick={() => void handleSaveBridgeConfig(true)}
-              className="px-3 py-1.5 text-[12px] font-medium rounded-md text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 disabled:opacity-50"
+              className="px-3 py-1.5 text-[12px] font-medium rounded-md text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
             >
               Genera &amp; Applica
             </button>
@@ -551,9 +551,9 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
               type="button"
               disabled={bridgeBusy}
               onClick={() => void handleStopBridge()}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium rounded-md border border-slate-200 dark:border-[#2B3340] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1C222B] disabled:opacity-50"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium rounded-md border border-slate-200 dark:border-[#2B3340] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1C222B] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
             >
-              <Square className="w-3 h-3" />
+              <Square className="w-3 h-3" aria-hidden="true" />
               Stop
             </button>
           </div>
@@ -571,8 +571,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                     backend: e.target.value as AudioBridgeStatus['config']['backend'],
                   })
                 }
-                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3]"
-              >
+                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" >
                 <option value="pipewire">PipeWire (Linux x86_64)</option>
                 <option value="jack">JACK / pw-jack (Linux)</option>
                 <option value="windows_asio_wasapi">Windows WASAPI / FlexASIO</option>
@@ -584,8 +583,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                 type="text"
                 value={bridgeDraft.nodeName}
                 onChange={(e) => setBridgeDraft({ ...bridgeDraft, nodeName: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono"
-              />
+                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
             </label>
             <label className="space-y-1">
               <span className="text-slate-600 dark:text-slate-400 font-medium">Interfaccia Rete</span>
@@ -593,8 +591,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                 type="text"
                 value={bridgeDraft.interfaceName}
                 onChange={(e) => setBridgeDraft({ ...bridgeDraft, interfaceName: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono"
-              />
+                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
             </label>
             <label className="space-y-1">
               <span className="text-slate-600 dark:text-slate-400 font-medium">Sample Rate / Encoding</span>
@@ -602,8 +599,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                 <select
                   value={bridgeDraft.sampleRate}
                   onChange={(e) => setBridgeDraft({ ...bridgeDraft, sampleRate: Number(e.target.value) })}
-                  className="flex-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] tabular-nums"
-                >
+                  className="flex-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" >
                   <option value={44100}>44.1 kHz</option>
                   <option value={48000}>48 kHz</option>
                   <option value={88200}>88.2 kHz</option>
@@ -612,8 +608,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                 <select
                   value={bridgeDraft.encoding}
                   onChange={(e) => setBridgeDraft({ ...bridgeDraft, encoding: e.target.value as 'L16' | 'L24' })}
-                  className="w-20 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono"
-                >
+                  className="w-20 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" >
                   <option value="L24">L24</option>
                   <option value="L16">L16</option>
                 </select>
@@ -626,14 +621,12 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                   type="text"
                   value={bridgeDraft.txMulticastIp}
                   onChange={(e) => setBridgeDraft({ ...bridgeDraft, txMulticastIp: e.target.value })}
-                  className="flex-1 min-w-0 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono"
-                />
+                  className="flex-1 min-w-0 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
                 <input
                   type="number"
                   value={bridgeDraft.txPort}
                   onChange={(e) => setBridgeDraft({ ...bridgeDraft, txPort: Number(e.target.value) })}
-                  className="w-20 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono tabular-nums"
-                />
+                  className="w-20 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
               </div>
             </label>
             <label className="space-y-1">
@@ -643,14 +636,12 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                   type="text"
                   value={bridgeDraft.rxMulticastIp}
                   onChange={(e) => setBridgeDraft({ ...bridgeDraft, rxMulticastIp: e.target.value })}
-                  className="flex-1 min-w-0 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono"
-                />
+                  className="flex-1 min-w-0 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
                 <input
                   type="number"
                   value={bridgeDraft.rxPort}
                   onChange={(e) => setBridgeDraft({ ...bridgeDraft, rxPort: Number(e.target.value) })}
-                  className="w-20 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono tabular-nums"
-                />
+                  className="w-20 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
               </div>
             </label>
             <label className="space-y-1">
@@ -658,8 +649,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
               <select
                 value={bridgeDraft.quantumSamples}
                 onChange={(e) => setBridgeDraft({ ...bridgeDraft, quantumSamples: Number(e.target.value) })}
-                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] tabular-nums"
-              >
+                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" >
                 {[32, 48, 64, 96, 128, 256, 512, 1024].map((q) => (
                   <option key={q} value={q}>
                     {q} samples
@@ -676,16 +666,14 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                   max={32}
                   value={bridgeDraft.txChannels}
                   onChange={(e) => setBridgeDraft({ ...bridgeDraft, txChannels: Number(e.target.value) })}
-                  className="flex-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] tabular-nums"
-                />
+                  className="flex-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
                 <input
                   type="number"
                   min={1}
                   max={32}
                   value={bridgeDraft.rxChannels}
                   onChange={(e) => setBridgeDraft({ ...bridgeDraft, rxChannels: Number(e.target.value) })}
-                  className="flex-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] tabular-nums"
-                />
+                  className="flex-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
               </div>
             </label>
           </div>
@@ -701,9 +689,9 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                 <button
                   type="button"
                   onClick={() => void handleCopyPreview()}
-                  className="inline-flex items-center gap-1 text-cyan-800 dark:text-cyan-400 hover:underline shrink-0"
+                  className="inline-flex items-center gap-1 text-cyan-800 dark:text-cyan-400 hover:underline shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                 >
-                  <Copy className="w-3.5 h-3.5" />
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                   Copia
                 </button>
               </div>
@@ -757,7 +745,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="text-[14px] font-semibold text-slate-900 dark:text-[#E6EDF3] flex items-center gap-1.5">
-                <Activity className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />
+                <Activity className="w-4 h-4 text-cyan-700 dark:text-cyan-400" aria-hidden="true" />
                 Diagnostica di Rete Guidata ARC / ConMon
               </h2>
               <p className="text-[12px] text-slate-600 dark:text-slate-400">
@@ -768,7 +756,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
               type="button"
               disabled={diagRunning}
               onClick={() => void handleRunDiagnostics()}
-              className="px-3.5 py-1.5 text-[12px] font-medium rounded-md text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 disabled:opacity-50"
+              className="px-3.5 py-1.5 text-[12px] font-medium rounded-md text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
             >
               {diagRunning ? 'Test in corso…' : 'Esegui Test'}
             </button>
@@ -781,8 +769,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                 type="text"
                 value={diagTargetIp}
                 onChange={(e) => setDiagTargetIp(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] font-mono text-slate-900 dark:text-[#E6EDF3]"
-              />
+                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] font-mono text-slate-900 dark:text-[#E6EDF3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
             </label>
             <label className="space-y-1">
               <span className="text-slate-600 dark:text-slate-400">Porta ARC</span>
@@ -790,8 +777,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                 type="number"
                 value={diagArcPort}
                 onChange={(e) => setDiagArcPort(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] font-mono tabular-nums text-slate-900 dark:text-[#E6EDF3]"
-              />
+                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] font-mono tabular-nums text-slate-900 dark:text-[#E6EDF3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
             </label>
             <label className="space-y-1">
               <span className="text-slate-600 dark:text-slate-400">Porta ConMon</span>
@@ -799,8 +785,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                 type="number"
                 value={diagConmonPort}
                 onChange={(e) => setDiagConmonPort(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] font-mono tabular-nums text-slate-900 dark:text-[#E6EDF3]"
-              />
+                className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] font-mono tabular-nums text-slate-900 dark:text-[#E6EDF3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
             </label>
           </div>
 
@@ -812,11 +797,11 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                     <tr key={s.id}>
                       <td className="py-2 pr-2 w-6">
                         {s.status === 'pass' ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                         ) : s.status === 'warn' ? (
-                          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                         ) : (
-                          <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                          <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" aria-hidden="true" />
                         )}
                       </td>
                       <td className="py-2 pr-3 font-medium text-slate-900 dark:text-[#E6EDF3] whitespace-nowrap">
@@ -883,7 +868,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
       <section className="pb-6 border-b border-slate-200 dark:border-[#2B3340] space-y-4">
         <div>
           <h2 className="text-[14px] font-semibold text-slate-900 dark:text-[#E6EDF3] flex items-center gap-1.5">
-            <Archive className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />
+            <Archive className="w-4 h-4 text-cyan-700 dark:text-cyan-400" aria-hidden="true" />
             Backup Preset Compresso (zlib + SHA-256)
           </h2>
           <p className="text-[12px] text-slate-600 dark:text-slate-400">
@@ -900,14 +885,13 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                   type="text"
                   value={backupName}
                   onChange={(e) => setBackupName(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3]"
-                />
+                  className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
               </label>
               <button
                 type="button"
                 disabled={backupBusy}
                 onClick={() => void handleExportCompressed()}
-                className="px-3.5 py-1.5 font-medium rounded-md text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 disabled:opacity-50 whitespace-nowrap"
+                className="px-3.5 py-1.5 font-medium rounded-md text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
               >
                 Esporta zlib
               </button>
@@ -923,9 +907,9 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                   <button
                     type="button"
                     onClick={handleDownloadArchive}
-                    className="inline-flex items-center gap-1 text-cyan-800 dark:text-cyan-400 font-medium hover:underline"
+                    className="inline-flex items-center gap-1 text-cyan-800 dark:text-cyan-400 font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
                     Scarica .dantez.json
                   </button>
                 </div>
@@ -942,31 +926,31 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                 Importa archivio verificato (.dantez.json)
               </span>
               <label className="inline-flex items-center gap-1 text-cyan-800 dark:text-cyan-400 hover:underline cursor-pointer">
-                <Upload className="w-3.5 h-3.5" />
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                 Carica file
                 <input
                   type="file"
                   accept=".json,.dantez"
-                  className="hidden"
+                  className="hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                   onChange={(e) => handleImportArchiveFile(e.target.files?.[0] ?? null)}
                 />
               </label>
             </div>
             <textarea
               rows={3}
+              aria-label="Contenuto JSON configurazione"
               value={importJsonText}
               onChange={(e) => setImportJsonText(e.target.value)}
-              placeholder='Incolla il contenuto JSON con "payloadBase64" e "sha256"...'
-              className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] font-mono text-[11px] text-slate-900 dark:text-[#E6EDF3]"
-            />
+              placeholder='Incolla il contenuto JSON con "payloadBase64" e "sha256"?'
+              className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] font-mono text-[11px] text-slate-900 dark:text-[#E6EDF3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" spellCheck={false} autoComplete="off" />
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
                 disabled={backupBusy || !importJsonText.trim()}
                 onClick={() => void handleImportCompressed()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium rounded-md border border-slate-200 dark:border-[#2B3340] text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C222B] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium rounded-md border border-slate-200 dark:border-[#2B3340] text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C222B] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
               >
-                <ShieldCheck className="w-3.5 h-3.5" />
+                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 Verifica SHA-256 &amp; Importa
               </button>
               {importMessage && (
@@ -1003,7 +987,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                 className="inline-flex items-center gap-1 text-cyan-800 dark:text-cyan-400 hover:underline"
               >
                 Licenze open-source ufficiali Audinate
-                <ExternalLink className="w-3 h-3" />
+                <ExternalLink className="w-3 h-3" aria-hidden="true" />
               </a>
             </p>
           </div>
@@ -1011,9 +995,9 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
             type="button"
             disabled={updateChecking}
             onClick={() => void handleCheckUpdates()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium rounded-md border border-slate-200 dark:border-[#2B3340] text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C222B] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium rounded-md border border-slate-200 dark:border-[#2B3340] text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C222B] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${updateChecking ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${updateChecking ? 'animate-spin' : ''}`} aria-hidden="true" />
             Controlla Aggiornamenti Online
           </button>
         </div>
@@ -1033,7 +1017,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                   className="inline-flex items-center gap-1 text-cyan-800 dark:text-cyan-400 hover:underline"
                 >
                   Apri GitHub Release
-                  <ExternalLink className="w-3 h-3" />
+                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
                 </a>
               )}
             </div>

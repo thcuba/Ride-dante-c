@@ -174,8 +174,7 @@ function StyledSelect({
         disabled={disabled}
         aria-label={ariaLabel}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full h-9 pl-3 pr-9 appearance-none text-[13px] bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-900 dark:text-slate-100 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/50 dark:focus-visible:ring-cyan-400/50"
-      >
+        className="w-full h-9 pl-3 pr-9 appearance-none text-[13px] bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-900 dark:text-slate-100 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/50 dark:focus-visible:ring-cyan-400/50" autoComplete="off" >
         {children}
       </select>
       <ChevronDown
@@ -654,7 +653,7 @@ export function VirtualSoundcardView({
         >
           {errorMsg && (
             <div className="flex items-center gap-2 font-medium">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{errorMsg}</span>
             </div>
           )}
@@ -734,7 +733,7 @@ export function VirtualSoundcardView({
                     : 'bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 text-white focus-visible:ring-cyan-500'
                 }`}
               >
-                <Power className="w-4 h-4" />
+                <Power className="w-4 h-4" aria-hidden="true" />
                 <span>{running ? 'Arresta' : 'Avvia'}</span>
               </button>
             </div>
@@ -907,9 +906,9 @@ export function VirtualSoundcardView({
                 <button
                   type="button"
                   onClick={() => setShowAddTx((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 text-[12.5px] font-medium border border-slate-200 dark:border-[#2B3340] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#1E2530] rounded-md whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-[12.5px] font-medium border border-slate-200 dark:border-[#2B3340] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#1E2530] rounded-md whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   Aggiungi
                 </button>
               </div>
@@ -923,8 +922,7 @@ export function VirtualSoundcardView({
                         type="text"
                         value={txDraftName}
                         onChange={(e) => setTxDraftName(e.target.value)}
-                        className={INPUT_CLASS}
-                      />
+                        className={INPUT_CLASS} autoComplete="off" spellCheck={false} />
                     </label>
                     <label className="space-y-1 block">
                       <span className="text-[11.5px] text-slate-500 dark:text-slate-400">Indirizzo IP</span>
@@ -932,8 +930,7 @@ export function VirtualSoundcardView({
                         type="text"
                         value={txDraftAddr}
                         onChange={(e) => setTxDraftAddr(e.target.value)}
-                        className={`${INPUT_CLASS} font-mono`}
-                      />
+                        className={`${INPUT_CLASS} font-mono`} autoComplete="off" spellCheck={false} />
                     </label>
                     <label className="space-y-1 block">
                       <span className="text-[11.5px] text-slate-500 dark:text-slate-400">Porta</span>
@@ -941,8 +938,7 @@ export function VirtualSoundcardView({
                         type="number"
                         value={txDraftPort}
                         onChange={(e) => setTxDraftPort(Number(e.target.value))}
-                        className={`${INPUT_CLASS} font-mono tabular-nums`}
-                      />
+                        className={`${INPUT_CLASS} font-mono tabular-nums`} autoComplete="off" spellCheck={false} />
                     </label>
                     <label className="space-y-1 block">
                       <span className="text-[11.5px] text-slate-500 dark:text-slate-400">Canali</span>
@@ -971,14 +967,14 @@ export function VirtualSoundcardView({
                     <button
                       type="button"
                       onClick={() => setShowAddTx(false)}
-                      className="h-8 px-3 text-[12.5px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                      className="h-8 px-3 text-[12.5px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                     >
                       Annulla
                     </button>
                     <button
                       type="button"
                       onClick={handleAddTxStream}
-                      className="h-8 px-3.5 text-[12.5px] font-medium bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 text-white rounded-md"
+                      className="h-8 px-3.5 text-[12.5px] font-medium bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 text-white rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                     >
                       Salva uscita
                     </button>
@@ -1005,7 +1001,7 @@ export function VirtualSoundcardView({
                             checked={s.enabled}
                             onChange={() => handleToggleTx(s.id)}
                             aria-label={`Attiva ${s.name}`}
-                            className="accent-cyan-700 w-4 h-4 shrink-0"
+                            className="accent-cyan-700 w-4 h-4 shrink-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                           />
                           <div className="min-w-0">
                             <div className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -1043,13 +1039,13 @@ export function VirtualSoundcardView({
                               <button
                                 type="button"
                                 onClick={() => void handleCopy(`sdp-${s.id}`, st.sdp || '')}
-                                className="inline-flex items-center gap-1 h-8 px-2 text-[11.5px] border border-slate-200 dark:border-[#2B3340] text-slate-600 dark:text-slate-300 rounded-md hover:bg-slate-50 dark:hover:bg-[#1E2530]"
+                                className="inline-flex items-center gap-1 h-8 px-2 text-[11.5px] border border-slate-200 dark:border-[#2B3340] text-slate-600 dark:text-slate-300 rounded-md hover:bg-slate-50 dark:hover:bg-[#1E2530] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                                 title="Copia descrizione SDP"
                               >
                                 {copiedKey === `sdp-${s.id}` ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
                                 ) : (
-                                  <Copy className="w-3.5 h-3.5" />
+                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                                 )}
                                 SDP
                               </button>
@@ -1058,9 +1054,9 @@ export function VirtualSoundcardView({
                               type="button"
                               onClick={() => handleRemoveTx(s.id)}
                               aria-label={`Rimuovi ${s.name}`}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-md transition-colors"
+                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
                             </button>
                           </div>
                         </div>
@@ -1085,9 +1081,9 @@ export function VirtualSoundcardView({
                 <button
                   type="button"
                   onClick={() => setShowAddRx((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 text-[12.5px] font-medium border border-slate-200 dark:border-[#2B3340] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#1E2530] rounded-md whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-[12.5px] font-medium border border-slate-200 dark:border-[#2B3340] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#1E2530] rounded-md whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   Aggiungi
                 </button>
               </div>
@@ -1101,8 +1097,7 @@ export function VirtualSoundcardView({
                         type="text"
                         value={rxDraftName}
                         onChange={(e) => setRxDraftName(e.target.value)}
-                        className={INPUT_CLASS}
-                      />
+                        className={INPUT_CLASS} autoComplete="off" spellCheck={false} />
                     </label>
                     <label className="space-y-1 block">
                       <span className="text-[11.5px] text-slate-500 dark:text-slate-400">Indirizzo IP</span>
@@ -1110,8 +1105,7 @@ export function VirtualSoundcardView({
                         type="text"
                         value={rxDraftAddr}
                         onChange={(e) => setRxDraftAddr(e.target.value)}
-                        className={`${INPUT_CLASS} font-mono`}
-                      />
+                        className={`${INPUT_CLASS} font-mono`} autoComplete="off" spellCheck={false} />
                     </label>
                     <label className="space-y-1 block">
                       <span className="text-[11.5px] text-slate-500 dark:text-slate-400">Porta</span>
@@ -1119,8 +1113,7 @@ export function VirtualSoundcardView({
                         type="number"
                         value={rxDraftPort}
                         onChange={(e) => setRxDraftPort(Number(e.target.value))}
-                        className={`${INPUT_CLASS} font-mono tabular-nums`}
-                      />
+                        className={`${INPUT_CLASS} font-mono tabular-nums`} autoComplete="off" spellCheck={false} />
                     </label>
                     <label className="space-y-1 block">
                       <span className="text-[11.5px] text-slate-500 dark:text-slate-400">Canali</span>
@@ -1148,14 +1141,14 @@ export function VirtualSoundcardView({
                     <button
                       type="button"
                       onClick={() => setShowAddRx(false)}
-                      className="h-8 px-3 text-[12.5px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                      className="h-8 px-3 text-[12.5px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                     >
                       Annulla
                     </button>
                     <button
                       type="button"
                       onClick={() => handleAddRxStream()}
-                      className="h-8 px-3.5 text-[12.5px] font-medium bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 text-white rounded-md"
+                      className="h-8 px-3.5 text-[12.5px] font-medium bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 text-white rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                     >
                       Salva ingresso
                     </button>
@@ -1201,9 +1194,9 @@ export function VirtualSoundcardView({
                             type="button"
                             onClick={() => handleRemoveRx(s.id)}
                             aria-label={`Rimuovi ${s.name}`}
-                            className="p-2 text-slate-400 hover:text-rose-600 rounded-md transition-colors"
+                            className="p-2 text-slate-400 hover:text-rose-600 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
                           </button>
                         </div>
                       </div>
@@ -1229,9 +1222,9 @@ export function VirtualSoundcardView({
                     <button
                       type="button"
                       onClick={() => void handleSapAnnounce()}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 text-[12.5px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1E2530]"
+                      className="inline-flex items-center gap-1.5 h-8 px-3 text-[12.5px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1E2530] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                     >
-                      <Radio className="w-3.5 h-3.5" />
+                      <Radio className="w-3.5 h-3.5" aria-hidden="true" />
                       Annuncia
                     </button>
                   )}
@@ -1239,7 +1232,7 @@ export function VirtualSoundcardView({
                     <button
                       type="button"
                       onClick={() => void handleClearDiscovered()}
-                      className="h-8 px-3 text-[12.5px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1E2530]"
+                      className="h-8 px-3 text-[12.5px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1E2530] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                     >
                       Svuota
                     </button>
@@ -1270,7 +1263,7 @@ export function VirtualSoundcardView({
                             onClick={() =>
                               setExpandedSdp(expandedSdp === item.key ? null : item.key)
                             }
-                            className="h-8 px-3 text-[12px] border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-600 dark:text-slate-300"
+                            className="h-8 px-3 text-[12px] border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-600 dark:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                           >
                             {expandedSdp === item.key ? 'Nascondi' : 'SDP'}
                           </button>
@@ -1287,7 +1280,7 @@ export function VirtualSoundcardView({
                                 payloadType: item.payloadType,
                               })
                             }
-                            className="h-8 px-3 text-[12px] font-medium bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 text-white rounded-md"
+                            className="h-8 px-3 text-[12px] font-medium bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 text-white rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                           >
                             Ricevi
                           </button>
@@ -1319,12 +1312,12 @@ export function VirtualSoundcardView({
                 <SettingRow label="Nome dispositivo" hint="Visibile su SAP e Dante Controller">
                   <input
                     type="text"
+                    aria-label="Nome dispositivo"
                     disabled={running}
                     value={config.deviceName}
                     onChange={(e) => setConfig({ ...config, deviceName: e.target.value })}
                     onBlur={() => void handleApplyConfig(config)}
-                    className={`${INPUT_CLASS} font-mono`}
-                  />
+                    className={`${INPUT_CLASS} font-mono`} autoComplete="off" spellCheck={false} />
                 </SettingRow>
 
                 <SettingRow label="Packet Time" hint="Durata di ogni pacchetto RTP">
@@ -1352,6 +1345,7 @@ export function VirtualSoundcardView({
                 <SettingRow label="Dominio PTPv2" hint="0–127 (default AES67: 0)">
                   <input
                     type="number"
+                    aria-label="Dominio PTPv2"
                     disabled={running}
                     min={0}
                     max={127}
@@ -1368,8 +1362,7 @@ export function VirtualSoundcardView({
                       });
                     }}
                     onBlur={() => void handleApplyConfig(config)}
-                    className={`${INPUT_CLASS} font-mono tabular-nums`}
-                  />
+                    className={`${INPUT_CLASS} font-mono tabular-nums`} autoComplete="off" spellCheck={false} />
                 </SettingRow>
 
                 <SettingRow label="Canali asimmetrici" hint="Imposta Tx e Rx separatamente">
@@ -1410,7 +1403,7 @@ export function VirtualSoundcardView({
                       onChange={(e) =>
                         void handleApplyConfig({ ...config, danteArcBridge: e.target.checked })
                       }
-                      className="accent-cyan-700 w-4 h-4 disabled:opacity-60"
+                      className="accent-cyan-700 w-4 h-4 disabled:opacity-60 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     />
                     <span>
                       Compatibilità Dante Control Linux (UDP :{config.danteArcPort} / :{config.danteConmonPort})
@@ -1422,9 +1415,9 @@ export function VirtualSoundcardView({
                       onClick={() =>
                         onSyncLocalBridge(config.bindIp, config.danteArcPort, config.danteConmonPort)
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium border border-cyan-600/40 text-cyan-800 dark:text-cyan-300 hover:bg-cyan-50 dark:hover:bg-cyan-950/30 rounded-md"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium border border-cyan-600/40 text-cyan-800 dark:text-cyan-300 hover:bg-cyan-50 dark:hover:bg-cyan-950/30 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                       Sincronizza in Routing
                     </button>
                   )}
@@ -1451,7 +1444,7 @@ export function VirtualSoundcardView({
                     disabled={running}
                     checked={asioConfig.enabled}
                     onChange={(e) => updateAsio({ enabled: e.target.checked })}
-                    className="accent-cyan-700 w-4 h-4 disabled:opacity-60"
+                    className="accent-cyan-700 w-4 h-4 disabled:opacity-60 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                   />
                   Attivo
                 </label>
@@ -1518,12 +1511,12 @@ export function VirtualSoundcardView({
                         <button
                           type="button"
                           onClick={() => setOpenExportKey(isOpen ? null : block.key)}
-                          className="inline-flex items-center gap-2 text-[13px] font-medium text-slate-800 dark:text-slate-200 hover:text-cyan-800 dark:hover:text-cyan-300"
+                          className="inline-flex items-center gap-2 text-[13px] font-medium text-slate-800 dark:text-slate-200 hover:text-cyan-800 dark:hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                         >
                           {isOpen ? (
-                            <ChevronDown className="w-4 h-4 text-slate-400" />
+                            <ChevronDown className="w-4 h-4 text-slate-400" aria-hidden="true" />
                           ) : (
-                            <ChevronRight className="w-4 h-4 text-slate-400" />
+                            <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden="true" />
                           )}
                           <span>{block.title}</span>
                         </button>
@@ -1531,12 +1524,12 @@ export function VirtualSoundcardView({
                           <button
                             type="button"
                             onClick={() => void handleCopy(block.key, block.content)}
-                            className="inline-flex items-center gap-1.5 h-8 px-2.5 text-[12px] border border-slate-200 dark:border-[#2B3340] text-slate-600 dark:text-slate-300 rounded-md hover:bg-slate-50 dark:hover:bg-[#1E2530]"
+                            className="inline-flex items-center gap-1.5 h-8 px-2.5 text-[12px] border border-slate-200 dark:border-[#2B3340] text-slate-600 dark:text-slate-300 rounded-md hover:bg-slate-50 dark:hover:bg-[#1E2530] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                           >
                             {copiedKey === block.key ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
                             ) : (
-                              <Copy className="w-3.5 h-3.5" />
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                             )}
                             Copia
                           </button>
@@ -1545,9 +1538,9 @@ export function VirtualSoundcardView({
                             onClick={() =>
                               handleDownload(block.filename, block.content, block.mime)
                             }
-                            className="inline-flex items-center gap-1.5 h-8 px-2.5 text-[12px] border border-slate-200 dark:border-[#2B3340] text-slate-600 dark:text-slate-300 rounded-md hover:bg-slate-50 dark:hover:bg-[#1E2530]"
+                            className="inline-flex items-center gap-1.5 h-8 px-2.5 text-[12px] border border-slate-200 dark:border-[#2B3340] text-slate-600 dark:text-slate-300 rounded-md hover:bg-slate-50 dark:hover:bg-[#1E2530] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                           >
-                            <Download className="w-3.5 h-3.5" />
+                            <Download className="w-3.5 h-3.5" aria-hidden="true" />
                             Scarica
                           </button>
                         </div>
@@ -1629,7 +1622,7 @@ export function VirtualSoundcardView({
         <div className="px-5 sm:px-6 py-3 bg-slate-50/70 dark:bg-[#12161D] border-t border-slate-200 dark:border-[#2B3340] flex flex-wrap items-center justify-between gap-2 text-[12px] text-slate-500 dark:text-slate-400 tabular-nums">
           <div className="inline-flex items-center gap-2 min-w-0">
             {running && (activeTab === 'settings' || activeTab === 'options') && (
-              <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+              <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />
             )}
             <span className="truncate">
               {running

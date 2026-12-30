@@ -39,7 +39,7 @@ export function DeviceInfoView({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#161B22] border border-slate-200 dark:border-[#2B3340] rounded-lg px-4 py-2.5">
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
           <input
             type="text"
             value={query}
@@ -52,9 +52,9 @@ export function DeviceInfoView({
         <button
           type="button"
           onClick={onOpenAddDevice}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-slate-800 dark:text-slate-100 bg-slate-100 hover:bg-slate-200 dark:bg-[#1C222B] dark:hover:bg-[#262E3B] border border-slate-200 dark:border-[#2B3340] rounded-md whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-slate-800 dark:text-slate-100 bg-slate-100 hover:bg-slate-200 dark:bg-[#1C222B] dark:hover:bg-[#262E3B] border border-slate-200 dark:border-[#2B3340] rounded-md whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
           Aggiungi Dispositivo
         </button>
       </div>
@@ -84,7 +84,7 @@ export function DeviceInfoView({
                   <button
                     type="button"
                     onClick={() => onOpenDeviceView(dev.id, 'config')}
-                    className="text-slate-900 dark:text-slate-100 hover:text-cyan-800 dark:hover:text-cyan-300 hover:underline text-left"
+                    className="text-slate-900 dark:text-slate-100 hover:text-cyan-800 dark:hover:text-cyan-300 hover:underline text-left cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                   >
                     {dev.name}
                   </button>
@@ -144,12 +144,12 @@ export function DeviceInfoView({
                 <td className="px-3 text-[12px]">
                   {dev.security.locked ? (
                     <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-medium">
-                      <Lock className="w-3.5 h-3.5" />
+                      <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                       Bloccato
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
-                      <Unlock className="w-3.5 h-3.5" />
+                      <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
                       Aperto
                     </span>
                   )}
@@ -169,9 +169,9 @@ export function DeviceInfoView({
                           }
                         }}
                         title="Leggi nome, canali e sottoscrizioni reali via UDP 4440"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border bg-white dark:bg-[#0D1117] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#2B3340] hover:bg-slate-50 dark:hover:bg-[#1C222B] disabled:opacity-50 whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border bg-white dark:bg-[#0D1117] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#2B3340] hover:bg-slate-50 dark:hover:bg-[#1C222B] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                       >
-                        <RefreshCw className={`w-3 h-3 ${syncingId === dev.id ? 'animate-spin' : ''}`} />
+                        <RefreshCw className={`w-3 h-3 ${syncingId === dev.id ? 'animate-spin' : ''}`} aria-hidden="true" />
                         Sync
                       </button>
                     )}
@@ -180,19 +180,19 @@ export function DeviceInfoView({
                       onClick={() => onToggleIdentify(dev.id)}
                       aria-pressed={dev.identifying}
                       title="Invia comando Identify (lampeggio LED pannello frontale)"
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 ${
                         dev.identifying
                           ? 'bg-amber-500 text-slate-950 border-amber-500'
                           : 'bg-white dark:bg-[#0D1117] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#2B3340] hover:bg-slate-50 dark:hover:bg-[#1C222B]'
                       }`}
                     >
-                      <Lightbulb className="w-3 h-3" />
+                      <Lightbulb className="w-3 h-3" aria-hidden="true" />
                       {dev.identifying ? 'Identificazione…' : 'Identify'}
                     </button>
                     <button
                       type="button"
                       onClick={() => onOpenDeviceView(dev.id, 'config')}
-                      className="px-2.5 py-1 text-[11px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline whitespace-nowrap"
+                      className="px-2.5 py-1 text-[11px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline whitespace-nowrap cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     >
                       Device View
                     </button>

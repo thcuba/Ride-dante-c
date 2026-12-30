@@ -25,7 +25,7 @@ export function ClockStatusView({
       {/* Unboxed BMCA Summary Line */}
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-[#161B22] border border-slate-200 dark:border-[#2B3340] rounded-lg px-4 py-3 text-[13px]">
         <div className="flex flex-wrap items-center gap-3 text-slate-700 dark:text-slate-300">
-          <Clock className="w-4 h-4 text-cyan-800 dark:text-cyan-400 shrink-0" />
+          <Clock className="w-4 h-4 text-cyan-800 dark:text-cyan-400 shrink-0" aria-hidden="true" />
           <span>
             Clock Leader attivo:{' '}
             <strong className="font-mono text-slate-900 dark:text-slate-100">
@@ -81,7 +81,7 @@ export function ClockStatusView({
                     <button
                       type="button"
                       onClick={() => onOpenDeviceView(dev.id, 'config')}
-                      className="text-slate-900 dark:text-slate-100 hover:text-cyan-800 dark:hover:text-cyan-300 hover:underline text-left"
+                      className="text-slate-900 dark:text-slate-100 hover:text-cyan-800 dark:hover:text-cyan-300 hover:underline text-left cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     >
                       {dev.name}
                     </button>
@@ -92,22 +92,22 @@ export function ClockStatusView({
                   <td className="px-3">
                     {isError ? (
                       <span className="inline-flex items-center gap-1.5 text-red-700 dark:text-red-400 font-medium">
-                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                         Sync Error
                       </span>
                     ) : state?.role === 'External' ? (
                       <span className="inline-flex items-center gap-1.5 text-cyan-800 dark:text-cyan-300 font-semibold">
-                        <Radio className="w-3.5 h-3.5" />
+                        <Radio className="w-3.5 h-3.5" aria-hidden="true" />
                         Leader (External)
                       </span>
                     ) : state?.role === 'Leader' ? (
                       <span className="inline-flex items-center gap-1.5 text-cyan-800 dark:text-cyan-300 font-semibold">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                         Clock Leader
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                         Follower (Sync)
                       </span>
                     )}
@@ -122,10 +122,11 @@ export function ClockStatusView({
                     <label className="inline-flex items-center justify-center cursor-pointer p-1">
                       <input
                         type="checkbox"
+                        name={`preferred-leader-${dev.id}`}
                         checked={dev.clock.preferredLeader}
                         onChange={() => onTogglePreferredLeader(dev.id)}
                         aria-label={`Preferred Leader per ${dev.name}`}
-                        className="w-4 h-4 accent-cyan-700 cursor-pointer"
+                        className="w-4 h-4 accent-cyan-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                       />
                     </label>
                   </td>
@@ -133,10 +134,11 @@ export function ClockStatusView({
                     <label className="inline-flex items-center justify-center cursor-pointer p-1">
                       <input
                         type="checkbox"
+                        name={`sync-to-external-${dev.id}`}
                         checked={dev.clock.syncToExternal}
                         onChange={() => onToggleSyncToExternal(dev.id)}
                         aria-label={`Enable Sync to External per ${dev.name}`}
-                        className="w-4 h-4 accent-cyan-700 cursor-pointer"
+                        className="w-4 h-4 accent-cyan-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                       />
                     </label>
                   </td>

@@ -479,7 +479,7 @@ export function RoutingMatrix({
     return (
       <div className="bg-white dark:bg-[#161B22] border border-slate-200 dark:border-[#2B3340] rounded-lg px-6 py-16 flex flex-col items-center justify-center text-center">
         <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] flex items-center justify-center mb-4">
-          <Radar className="w-5 h-5 text-cyan-700 dark:text-cyan-400" />
+          <Radar className="w-5 h-5 text-cyan-700 dark:text-cyan-400" aria-hidden="true"/>
         </div>
         <h2 className="text-[16px] font-semibold text-slate-900 dark:text-slate-100 tracking-tight">
           Nessun dispositivo Dante rilevato
@@ -493,9 +493,9 @@ export function RoutingMatrix({
             <button
               type="button"
               onClick={onOpenDiscovery}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-[12px] font-medium bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-[12px] font-medium bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             >
-              <Radar className="w-3.5 h-3.5" />
+              <Radar className="w-3.5 h-3.5" aria-hidden="true"/>
               Subnet Discovery
             </button>
           )}
@@ -504,9 +504,9 @@ export function RoutingMatrix({
               type="button"
               onClick={onDiscoverLan}
               disabled={discoveringLan}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-[12px] font-medium bg-white dark:bg-[#0D1117] hover:bg-slate-50 dark:hover:bg-[#1C2128] text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-[#2B3340] transition-colors cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-[12px] font-medium bg-white dark:bg-[#0D1117] hover:bg-slate-50 dark:hover:bg-[#1C2128] text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-[#2B3340] transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             >
-              <Radar className={`w-3.5 h-3.5 ${discoveringLan ? 'animate-spin' : ''}`} />
+              <Radar className={`w-3.5 h-3.5 ${discoveringLan ? 'animate-spin' : ''}`} aria-hidden="true"/>
               {discoveringLan ? 'Scansione LAN…' : 'Scansiona Rete Dante'}
             </button>
           )}
@@ -514,7 +514,7 @@ export function RoutingMatrix({
             <button
               type="button"
               onClick={onOpenLinuxHost}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-[12px] font-medium bg-white dark:bg-[#0D1117] hover:bg-slate-50 dark:hover:bg-[#1C2128] text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-[#2B3340] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-[12px] font-medium bg-white dark:bg-[#0D1117] hover:bg-slate-50 dark:hover:bg-[#1C2128] text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-[#2B3340] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             >
               Linux Host
             </button>
@@ -523,9 +523,9 @@ export function RoutingMatrix({
             <button
               type="button"
               onClick={onOpenAddDevice}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-[12px] font-medium bg-white dark:bg-[#0D1117] hover:bg-slate-50 dark:hover:bg-[#1C2128] text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-[#2B3340] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-[12px] font-medium bg-white dark:bg-[#0D1117] hover:bg-slate-50 dark:hover:bg-[#1C2128] text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-[#2B3340] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" aria-hidden="true"/>
               Aggiungi Nodo
             </button>
           )}
@@ -540,7 +540,7 @@ export function RoutingMatrix({
       <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white dark:bg-[#161B22] border border-slate-200 dark:border-[#2B3340] rounded-lg px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 sm:flex-none min-w-[140px]">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"/>
             <input
               ref={txFilterRef}
               type="text"
@@ -551,21 +551,20 @@ export function RoutingMatrix({
               }}
               placeholder="Filtra Tx…"
               aria-label="Filtra Trasmettitori"
-              className="pl-8 pr-7 py-1.5 w-full sm:w-48 text-[12px] bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-700/40"
-            />
+              className="pl-8 pr-7 py-1.5 w-full sm:w-48 text-[12px] bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false}/>
             {txQuery && (
               <button
                 type="button"
                 onClick={() => setTxQuery('')}
                 aria-label="Svuota filtro Trasmettitori"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true"/>
               </button>
             )}
           </div>
           <div className="relative flex-1 sm:flex-none min-w-[140px]">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"/>
             <input
               type="text"
               value={rxQuery}
@@ -575,16 +574,15 @@ export function RoutingMatrix({
               }}
               placeholder="Filtra Rx…"
               aria-label="Filtra Ricevitori"
-              className="pl-8 pr-7 py-1.5 w-full sm:w-48 text-[12px] bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-700/40"
-            />
+              className="pl-8 pr-7 py-1.5 w-full sm:w-48 text-[12px] bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false}/>
             {rxQuery && (
               <button
                 type="button"
                 onClick={() => setRxQuery('')}
                 aria-label="Svuota filtro Ricevitori"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true"/>
               </button>
             )}
           </div>
@@ -611,7 +609,7 @@ export function RoutingMatrix({
                   matrixFilter === opt.id
                     ? 'bg-white dark:bg-[#1C222B] text-slate-900 dark:text-slate-100 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
+                } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60`}
               >
                 <span>{opt.label}</span>
                 {opt.id !== 'all' && (
@@ -634,9 +632,9 @@ export function RoutingMatrix({
               type="button"
               onClick={resetFilters}
               aria-label="Azzera filtri matrice"
-              className="inline-flex items-center gap-1 px-2 py-1.5 text-[11.5px] font-medium text-cyan-800 dark:text-cyan-300 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1.5 text-[11.5px] font-medium text-cyan-800 dark:text-cyan-300 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3 h-3" aria-hidden="true"/>
               Azzera
             </button>
           )}
@@ -652,9 +650,9 @@ export function RoutingMatrix({
               showSignals
                 ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
                 : 'bg-white dark:bg-[#0D1117] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#2B3340] hover:bg-slate-50 dark:hover:bg-[#1C222B]'
-            }`}
+            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60`}
           >
-            <Volume2 className="w-3.5 h-3.5" />
+            <Volume2 className="w-3.5 h-3.5" aria-hidden="true"/>
             Livelli
           </button>
           <button
@@ -666,9 +664,9 @@ export function RoutingMatrix({
               effectiveDiagonal
                 ? 'bg-cyan-800 text-white border-cyan-800 dark:bg-cyan-500 dark:text-slate-950 dark:border-cyan-500'
                 : 'bg-white dark:bg-[#0D1117] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#2B3340] hover:bg-slate-50 dark:hover:bg-[#1C222B]'
-            }`}
+            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60`}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true"/>
             Patch Diagonale
           </button>
           {effectiveDiagonal && (
@@ -688,7 +686,7 @@ export function RoutingMatrix({
                     diagonalSpan === span
                       ? 'bg-white dark:bg-[#1C222B] text-cyan-800 dark:text-cyan-300 font-semibold shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
+                  } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60`}
                 >
                   {span}
                 </button>
@@ -699,18 +697,18 @@ export function RoutingMatrix({
             type="button"
             onClick={expandAll}
             disabled={matrixFilter !== 'all'}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md hover:bg-slate-50 dark:hover:bg-[#1C222B] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md hover:bg-slate-50 dark:hover:bg-[#1C222B] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" aria-hidden="true"/>
             Espandi
           </button>
           <button
             type="button"
             onClick={collapseAll}
             disabled={matrixFilter !== 'all'}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md hover:bg-slate-50 dark:hover:bg-[#1C222B] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md hover:bg-slate-50 dark:hover:bg-[#1C222B] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
           >
-            <Minus className="w-3.5 h-3.5" />
+            <Minus className="w-3.5 h-3.5" aria-hidden="true"/>
             Comprimi
           </button>
         </div>
@@ -723,7 +721,7 @@ export function RoutingMatrix({
           className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 rounded-lg text-[12px] text-amber-900 dark:text-amber-200"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-400" />
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true"/>
             <span className="font-medium">
               {unresolvedSubscriptions.length}{' '}
               {unresolvedSubscriptions.length === 1
@@ -740,7 +738,7 @@ export function RoutingMatrix({
               <button
                 type="button"
                 onClick={() => setMatrixFilter('issues')}
-                className="font-medium text-amber-900 dark:text-amber-200 underline underline-offset-2 hover:text-amber-700 whitespace-nowrap cursor-pointer"
+                className="font-medium text-amber-900 dark:text-amber-200 underline underline-offset-2 hover:text-amber-700 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               >
                 Filtra avvisi
               </button>
@@ -748,7 +746,7 @@ export function RoutingMatrix({
             <button
               type="button"
               onClick={() => onOpenDeviceView(unresolvedSubscriptions[0].rxDeviceId, 'receive')}
-              className="font-medium text-amber-900 dark:text-amber-200 underline underline-offset-2 hover:text-amber-700 whitespace-nowrap cursor-pointer"
+              className="font-medium text-amber-900 dark:text-amber-200 underline underline-offset-2 hover:text-amber-700 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             >
               Apri dispositivo
             </button>
@@ -776,9 +774,9 @@ export function RoutingMatrix({
             <button
               type="button"
               onClick={resetFilters}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium bg-white dark:bg-[#0D1117] hover:bg-slate-50 dark:hover:bg-[#1C2128] text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-[#2B3340] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium bg-white dark:bg-[#0D1117] hover:bg-slate-50 dark:hover:bg-[#1C2128] text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-[#2B3340] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true"/>
               Azzera filtri
             </button>
           </div>
@@ -815,12 +813,12 @@ export function RoutingMatrix({
                           disabled={matrixFilter !== 'all'}
                           aria-expanded={isExp}
                           aria-label={`${isExp ? 'Comprimi' : 'Espandi'} trasmettitore ${dev.name}`}
-                          className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold hover:text-cyan-800 dark:hover:text-cyan-300 truncate max-w-[160px] cursor-pointer disabled:cursor-default"
+                          className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold hover:text-cyan-800 dark:hover:text-cyan-300 truncate max-w-[160px] cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                         >
                           {isExp ? (
-                            <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                            <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-500" aria-hidden="true"/>
                           ) : (
-                            <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                            <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-500" aria-hidden="true"/>
                           )}
                           {isExp && <span className="truncate">{dev.name}</span>}
                         </button>
@@ -837,7 +835,7 @@ export function RoutingMatrix({
                               onClick={() => onOpenDeviceView(dev.id, 'transmit')}
                               title={`Apri Device View per ${dev.name}`}
                               aria-label={`Apri Device View per ${dev.name}`}
-                              className="text-[10.5px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline px-0.5 cursor-pointer"
+                              className="text-[10.5px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline px-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                             >
                               Config
                             </button>
@@ -872,7 +870,7 @@ export function RoutingMatrix({
                           type="button"
                           onClick={() => toggleTxDev(col.device.id)}
                           title={`Espandi ${col.device.name} (${col.device.txChannels.length} canali Tx, ${activeTxCount} attivi)`}
-                          className="w-full h-full flex flex-col items-center justify-end pb-1.5 gap-1 hover:text-cyan-800 dark:hover:text-cyan-300 cursor-pointer"
+                          className="w-full h-full flex flex-col items-center justify-end pb-1.5 gap-1 hover:text-cyan-800 dark:hover:text-cyan-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                         >
                           <span className="matrix-col-header font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap max-h-[88px] overflow-hidden text-ellipsis">
                             {col.device.name}
@@ -984,7 +982,7 @@ export function RoutingMatrix({
                 {hoveredCell.txLabel}
                 <span className="text-slate-400 font-normal">@{hoveredCell.txDevice.name}</span>
               </span>
-              <ArrowRight className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 shrink-0" />
+              <ArrowRight className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 shrink-0" aria-hidden="true"/>
               <span className="font-mono text-slate-900 dark:text-slate-100 font-medium truncate">
                 {hoveredCell.rxLabel}
                 <span className="text-slate-400 font-normal">@{hoveredCell.rxDevice.name}</span>
@@ -995,7 +993,7 @@ export function RoutingMatrix({
               </span>
               {hoveredCell.txDevice.sampleRate !== hoveredCell.rxDevice.sampleRate && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
-                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true"/>
                   Mismatch
                 </span>
               )}
@@ -1054,7 +1052,7 @@ export function RoutingMatrix({
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-4 h-4 inline-flex items-center justify-center rounded-sm bg-emerald-700 text-white">
-              <Check className="w-3 h-3" strokeWidth={2.5} />
+              <Check className="w-3 h-3" strokeWidth={2.5} aria-hidden="true"/>
             </span>
             Unicast connesso
           </span>
@@ -1066,18 +1064,18 @@ export function RoutingMatrix({
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-4 h-4 inline-flex items-center justify-center rounded-sm bg-amber-600 text-white">
-              <AlertTriangle className="w-3 h-3" />
+              <AlertTriangle className="w-3 h-3" aria-hidden="true"/>
             </span>
             Mismatch / Timeout / Irrisolto
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-4 h-4 inline-flex items-center justify-center rounded-sm bg-red-700 text-white">
-              <X className="w-3 h-3" strokeWidth={2.5} />
+              <X className="w-3 h-3" strokeWidth={2.5} aria-hidden="true"/>
             </span>
             Errore / Limite flussi
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <Lock className="w-3.5 h-3.5 text-slate-500" />
+            <Lock className="w-3.5 h-3.5 text-slate-500" aria-hidden="true"/>
             Bloccato
           </span>
         </div>
@@ -1209,12 +1207,12 @@ function FragmentRows({
               disabled={matrixFilter !== 'all'}
               aria-expanded={isRxExpanded}
               aria-label={`${isRxExpanded ? 'Comprimi' : 'Espandi'} ricevitore ${rxDev.name}`}
-              className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-slate-100 hover:text-cyan-800 dark:hover:text-cyan-300 truncate cursor-pointer disabled:cursor-default"
+              className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-slate-100 hover:text-cyan-800 dark:hover:text-cyan-300 truncate cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
             >
               {isRxExpanded ? (
-                <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-500" aria-hidden="true"/>
               ) : (
-                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-500" aria-hidden="true"/>
               )}
               <span className="truncate">{rxDev.name}</span>
               {rxDev.security.locked && (
@@ -1240,7 +1238,7 @@ function FragmentRows({
                         if (e.key === 'Escape') setConfirmClear(false);
                       }}
                       aria-label={`Conferma scollegamento Rx su ${rxDev.name}`}
-                      className="text-[10.5px] font-semibold text-red-700 dark:text-red-400 hover:underline cursor-pointer"
+                      className="text-[10.5px] font-semibold text-red-700 dark:text-red-400 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     >
                       Conferma
                     </button>
@@ -1248,9 +1246,9 @@ function FragmentRows({
                       type="button"
                       onClick={() => setConfirmClear(false)}
                       aria-label={`Annulla scollegamento Rx su ${rxDev.name}`}
-                      className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                      className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     >
-                      <X className="w-3 h-3" />
+                      <X className="w-3 h-3" aria-hidden="true"/>
                     </button>
                   </span>
                 ) : (
@@ -1259,7 +1257,7 @@ function FragmentRows({
                     onClick={() => setConfirmClear(true)}
                     title={`Scollega tutti i canali Rx di ${rxDev.name}`}
                     aria-label={`Scollega tutti i canali Rx di ${rxDev.name}`}
-                    className="hidden sm:inline text-[10.5px] font-medium text-slate-500 hover:text-red-700 dark:hover:text-red-400 cursor-pointer"
+                    className="hidden sm:inline text-[10.5px] font-medium text-slate-500 hover:text-red-700 dark:hover:text-red-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                   >
                     Pulisci
                   </button>
@@ -1268,7 +1266,7 @@ function FragmentRows({
                 type="button"
                 onClick={() => onOpenDeviceView(rxDev.id, 'receive')}
                 aria-label={`Configura ${rxDev.name}`}
-                className="text-[11px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline cursor-pointer"
+                className="text-[11px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               >
                 Info
               </button>
@@ -1304,7 +1302,7 @@ function FragmentRows({
                       : summary.multicast > 0
                         ? 'bg-sky-700 hover:bg-sky-800'
                         : 'bg-emerald-700 hover:bg-emerald-800'
-                  }`}
+                  } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60`}
                 >
                   {summary.total}
                 </button>
@@ -1328,7 +1326,7 @@ function FragmentRows({
                       onClick={() => toggleRxDev(rxDev.id)}
                       title={`${col.label}@${col.device.name} alimenta ${rxDev.name} · Clicca per espandere`}
                       aria-label={`Espandi ${rxDev.name} per vedere la connessione da ${col.label}@${col.device.name}`}
-                      className="w-full h-[26px] inline-flex items-center justify-center cursor-pointer hover:bg-emerald-100/60 dark:hover:bg-emerald-950/40"
+                      className="w-full h-[26px] inline-flex items-center justify-center cursor-pointer hover:bg-emerald-100/60 dark:hover:bg-emerald-950/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     >
                       <span className={`inline-block w-2 h-2 rounded-full ${dotClass}`} />
                     </button>
@@ -1412,7 +1410,7 @@ function FragmentRows({
                             locateTxSource(activeSub.txDeviceName, activeSub.txChannelLabel)
                           }
                           title={`Riceve da ${activeSub.txChannelLabel}@${activeSub.txDeviceName} · Clicca per individuare colonna`}
-                          className={`font-mono text-[9.5px] ${tagColor} hover:underline truncate cursor-pointer`}
+                          className={`font-mono text-[9.5px] ${tagColor} hover:underline truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60`}
                         >
                           {activeSub.txChannelLabel}
                         </button>
@@ -1436,7 +1434,7 @@ function FragmentRows({
                         title={`Scollega ${activeSub.txChannelLabel}@${activeSub.txDeviceName}`}
                         className="opacity-0 group-hover/rxrow:opacity-100 focus-visible:opacity-100 p-0.5 rounded text-slate-400 hover:text-red-700 dark:hover:text-red-400 transition-opacity cursor-pointer"
                       >
-                        <X className="w-2.5 h-2.5" strokeWidth={2.5} />
+                        <X className="w-2.5 h-2.5" strokeWidth={2.5} aria-hidden="true"/>
                       </button>
                     )}
                   </div>
@@ -1481,7 +1479,7 @@ function FragmentRows({
                           onClick={() => expandTxDev(col.device.id)}
                           title={`Espandi ${col.device.name} per vedere il canale connesso (${activeSub.txChannelLabel})`}
                           aria-label={`Espandi ${col.device.name} per vedere ${activeSub.txChannelLabel}`}
-                          className="w-full h-[26px] inline-flex items-center justify-center cursor-pointer hover:bg-emerald-100/60 dark:hover:bg-emerald-950/40"
+                          className="w-full h-[26px] inline-flex items-center justify-center cursor-pointer hover:bg-emerald-100/60 dark:hover:bg-emerald-950/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                         >
                           <span className={`inline-block w-2 h-2 rounded-full ${dotColor}`} />
                         </button>
@@ -1584,11 +1582,11 @@ function FragmentRows({
                     }`}
                   >
                     {syncForThisCell?.status === 'pending' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-700 dark:text-cyan-400" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-700 dark:text-cyan-400" aria-hidden="true"/>
                     ) : syncForThisCell?.status === 'nack' ||
                       syncForThisCell?.status === 'error' ? (
                       <span className="w-[18px] h-[18px] rounded-[3px] bg-red-700 text-white inline-flex items-center justify-center">
-                        <X className="w-3 h-3" strokeWidth={3} />
+                        <X className="w-3 h-3" strokeWidth={3} aria-hidden="true"/>
                       </span>
                     ) : resolved ? (
                       <CrosspointMarker
@@ -1609,7 +1607,7 @@ function FragmentRows({
                             : 'opacity-0 group-hover/cell:opacity-100 group-focus-visible/cell:opacity-100 border-cyan-600/70 dark:border-cyan-400/70 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300'
                         }`}
                       >
-                        <Plus className="w-2.5 h-2.5" strokeWidth={2.5} />
+                        <Plus className="w-2.5 h-2.5" strokeWidth={2.5} aria-hidden="true"/>
                       </span>
                     ) : null}
                   </button>
@@ -1634,7 +1632,7 @@ function CrosspointMarker({
 }) {
   const ring = acked ? 'ring-2 ring-emerald-400/80 dark:ring-emerald-300/70' : '';
   const base =
-    'w-[18px] h-[18px] rounded-[3px] text-white inline-flex items-center justify-center transition-all duration-100 group-active/cell:scale-90';
+    'w-[18px] h-[18px] rounded-[3px] text-white inline-flex items-center justify-center transition-[background-color,transform,opacity,border-color] duration-100 group-active/cell:scale-90';
   const disconnectOverlay = canDisconnect ? (
     <X
       className="w-3 h-3 hidden group-hover/cell:block group-focus-visible/cell:block"
