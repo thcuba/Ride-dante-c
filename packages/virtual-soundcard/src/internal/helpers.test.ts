@@ -75,11 +75,21 @@ test('danteWireLite resolves ARC/ConMon layout profiles and nearest-lower fallba
   assert.equal(resolveArcLayout(0x27ff)?.profile.id, 'arc-27ff');
   assert.equal(resolveArcLayout(0x2800)?.profile.id, 'arc-27ff');
   assert.equal(resolveArcLayout(0x2800)?.fallback, true);
+  assert.equal(resolveArcLayout(0x2801)?.profile.id, 'arc-2801');
+  assert.equal(resolveArcLayout(0x2801)?.exact, true);
+  assert.equal(resolveArcLayout(0x2808)?.profile.id, 'arc-2801');
+  assert.equal(resolveArcLayout(0x2808)?.fallback, true);
   assert.equal(resolveArcLayout(0x2809)?.profile.id, 'arc-2809');
   assert.equal(resolveArcLayout(0x2809)?.exact, true);
-  assert.equal(resolveArcLayout(0x280e)?.profile.id, 'arc-2809');
+  assert.equal(resolveArcLayout(0x280c)?.profile.id, 'arc-280c');
+  assert.equal(resolveArcLayout(0x280c)?.exact, true);
+  assert.equal(resolveArcLayout(0x280e)?.profile.id, 'arc-280c');
   assert.equal(resolveArcLayout(0x280e)?.fallback, true);
-  assert.equal(resolveArcLayout(0x28ff)?.profile.id, 'arc-2809');
+  assert.equal(resolveArcLayout(0x280f)?.profile.id, 'arc-280f');
+  assert.equal(resolveArcLayout(0x280f)?.exact, true);
+  assert.equal(resolveArcLayout(0x2810)?.profile.id, 'arc-280f');
+  assert.equal(resolveArcLayout(0x2810)?.fallback, true);
+  assert.equal(resolveArcLayout(0x28ff)?.profile.id, 'arc-280f');
   assert.equal(resolveArcLayout(0x28ff)?.fallback, true);
   assert.equal(resolveArcLayout(0x2700), undefined);
   assert.equal(resolveArcLayout(0x2728), undefined);
@@ -88,7 +98,7 @@ test('danteWireLite resolves ARC/ConMon layout profiles and nearest-lower fallba
 
   const fallbackHdr = decodeArcHeader(new Uint8Array([0x28, 0x0e, 0x00, 0x0a, 0x00, 0x09, 0x10, 0x02, 0x00, 0x00]));
   assert.equal(fallbackHdr.valid, true);
-  assert.equal(fallbackHdr.layoutId, 'arc-2809');
+  assert.equal(fallbackHdr.layoutId, 'arc-280c');
   assert.equal(fallbackHdr.layoutFallback, true);
   assert.equal(fallbackHdr.protocolVersion, 0x280e);
 

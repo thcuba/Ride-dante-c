@@ -39,7 +39,7 @@ constexpr uint16_t CONMON_TELEMETRY_OPCODE = 0x0010;
 // ARC & ConMon version/layout table with nearest-known-at-or-below fallback.
 // Fallback strategy inspired by chris-ritsen/network-audio-controller (Unlicense).
 // Offset conventions (p, c=p-10, r=p-24, absolute u16 pointers) and ARC version IDs
-// (0x2729, 0x27FF, 0x2809) referenced for interoperability only from
+// (0x2729, 0x27FF, 0x2801, 0x2809, 0x280C, 0x280F) referenced for interoperability only from
 // armio/OpenVirtualSoundcard docs/PROTOCOL.md (GPL-3.0-or-later, no GPL code copied).
 // See docs/PROTOCOL_LAYOUTS.md for full table and credits.
 struct ArcLayoutProfile {
@@ -72,10 +72,13 @@ struct ResolvedLayout {
     bool fallback = false;
 };
 
-constexpr std::array<ArcLayoutProfile, 3> ARC_LAYOUT_PROFILES = {{
+constexpr std::array<ArcLayoutProfile, 6> ARC_LAYOUT_PROFILES = {{
     {0x2729, "arc-legacy-2729", "ARC 0x2729 (legacy 2.7.x)", 10, 10, 8, 4440},
     {0x27ff, "arc-27ff", "ARC 0x27FF (Dante Control Linux default)", 10, 10, 8, 4440},
+    {0x2801, "arc-2801", "ARC 0x2801 (2.8.1)", 10, 10, 8, 4440},
     {0x2809, "arc-2809", "ARC 0x2809 (2.8.x)", 10, 10, 8, 4440},
+    {0x280c, "arc-280c", "ARC 0x280C (2.8.12)", 10, 10, 8, 4440},
+    {0x280f, "arc-280f", "ARC 0x280F (2.8.15)", 10, 10, 8, 4440},
 }};
 
 constexpr std::array<ConMonLayoutProfile, 1> CONMON_LAYOUT_PROFILES = {{

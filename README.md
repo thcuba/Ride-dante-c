@@ -21,6 +21,14 @@ Web interface and Node.js/Linux backend inspired by **Dante Controller**, design
   - **Packet Inspector:** direct ARC probe (`GET_DEVICE_NAME`), `Connect Node IP` (full ARC + ConMon sync), raw mDNS query (`_netaudio-arc._udp.local`), and hex dumps of TX/RX binary frames (`ARC`, `ConMon`, `mDNS`, `SAP/SDP`).
   - **XML Presets:** persistent storage in `.data/presets.json`, plus import and export of XML snapshots compatible with routing and multicast configurations.
 
+### Reliability and NetAudio protocol reference
+Ideas adapted from [NetAudio / network-audio-controller](https://github.com/chris-ritsen/network-audio-controller) (Unlicense):
+
+- **Per-device request scheduler:** ARC exchanges are queued per `ip:port` (up to 4 in flight and 64 pending), with high-priority user commands overtaking low-priority background discovery and telemetry while preserving FIFO order per priority.
+- **Hardened `/ws/live` hub:** WebSocket ping heartbeat for silent clients, removal of unresponsive sockets, and a single-flight guard on telemetry polling.
+- **Telemetry vs. events:** periodic telemetry refreshes a compact status summary while significant diagnostics remain in the capped event log.
+- **Protocol reference helpers (`src/utils/netaudioProtocol.ts`):** the six known ARC profiles (`0x2729`, `0x27FF`, `0x2801`, `0x2809`, `0x280C`, `0x280F`) and nearest-lower fallback are mirrored in the TypeScript, virtual-soundcard and C++ wire tables; firmware mapping, capability planning, native ARC/ConMon envelope validation, flow authoring and PCM bitmap helpers are available for validation and planning only. They do not send native commands to hardware and do not replace the local loopback dialect. See [`docs/PROTOCOL_LAYOUTS.md`](docs/PROTOCOL_LAYOUTS.md).
+
 ### 2. Standalone AES67 Virtual Soundcard (`packages/virtual-soundcard/`)
 The Virtual Soundcard is shipped as a completely decoupled standalone package with zero imports from the main app, its own Express server (port `3001`), its own web console, its own archive build, and its own CI workflow (`vsoundcard-ci.yml`).
 
