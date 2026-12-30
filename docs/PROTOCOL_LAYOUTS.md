@@ -89,8 +89,27 @@ Le porte native sono esposte come costante in `NET_AUDIO_PORTS`; le porte usate 
 - **Busta ConMon nativa (minimo 28 byte):** `inspectNativeConMonEnvelope` richiede protocollo `0xFFFF`, lunghezza coincidente, magic ASCII `Audinate` all'offset `16..23` e opcode `u16` all'offset `26`; distingue `tooShort`, `wrongProtocol`, `lengthMismatch`, `wrongMagic`, `unexpectedOpcode`.
 - **Autore dei flussi:** `flowAuthoringCapabilities` sceglie la famiglia segmentata (`0x2601`, `media_local_flow_id`, fino a `65535`) se il bit `0x1000` della capability word e impostato; altrimenti la famiglia fissa (`0x2201`, `global_flow_id`, `MAX_LEGACY_FLOW_ID = 32`). I modi media esposti sono `native_dante` e `rtp_aes67`.
 - **Encoding PCM:** `pcmEncodingCapabilities` espone gli encoding supportati solo se la bitmap e completa e contiene l'encoding corrente: bit `0x0002 -> PCM16`, `0x0004 -> PCM24`, `0x0008 -> PCM32`; in caso contrario `supportedEncodings = null`.
+- **Costanti e helper di protocollo:** `NET_AUDIO_PROTOCOLS`, `COMMON_ARC_PROTOCOL_IDS`, `MODERN_ARC_PROTOCOL_IDS`, `DEVICE_SETTINGS_ARC_PROTOCOL_IDS`, `FIXED_RECEIVER_FLOW_PROTOCOL_IDS`, `SUBSCRIPTION_PAGE_CAPACITY = 32`, `LEGACY_SUBSCRIPTION_BATCH_CAPACITY = 16`, `NET_AUDIO_PORTS`, `ARC_RESULT_CODES` (`Success 0x0001`, `Error 0x0022`, `FrontendUnavailable 0x0030`, `MorePages 0x8112`), `arcResultStatus`, `nextMessageId` (16 bit, mai 0), generatori di coppie `[protocollo, opcode]` (`commonArcProtocolOpcodes`, `deviceSettingsArcProtocolOpcodes`, `modernArcProtocolOpcodes`), `NET_AUDIO_SETTING_IDS` (AES67, sample rate, latenze ns), `MEDIA_TYPE_CODES` (audio 3, video 4), `FLOW_FLAG_BITS` (automatico, persistente, destinazione, non pubblicizzato), `NET_AUDIO_SERVICE_NAMES` e `NET_AUDIO_MULTICAST_ADDRESSES`.
+- **Pianificazione impostazioni:** `settingsCapabilities`, `audioCapabilityControl`, `redundancyControl` / `redundancyFromFlags` (switched, redundant, split redundant con conferma e rilettura), `availability`, `validateFlowSlots`, `validateFlowDestination` (destinazione multicast IPv4 e porte valide), `sampleRatePullupChoices`, `reportedSource`.
+- **Heartbeat (UDP 8708, multicast `224.0.0.233`):** `parseHeartbeatRecords` richiede protocollo `0xFFFE`, header di `0x20` byte e lunghezza dichiarata pari al datagramma; elenca record `(tipo u16, bytes)` allineati a 4 byte. `parseHeartbeatDeviceExtendedUniqueIdentifier` / `parseHeartbeatIdentity` estraggono l'EUI-64 (offset `8..16`, hex minuscolo) solo se non nullo e non tutto `0xFF`.
+- **Monitoring:** `monitoringPayload(record, minimum)` valida lunghezza totale, sotto-header e lunghezza del payload e restituisce l'offset del primo dato utile.
 
-Questi helper sono coperti da `src/utils/netaudioProtocol.test.ts`. L'invio di comandi nativi a hardware commerciale resta fuori ambito finche il percorso di controllo nativo completo non sara implementato e validato.
+### Parser dei flussi
+
+Tutti restituiscono `null` su input malformato (lunghezza incoerente, protocollo/opcode/risultato inatteso, puntatori fuori range, identificativi duplicati o nulli).
+
+- **Pagine TX fisse (`parseTxFlowPage` / `parseTxFlowPageWithCapacity`):** tabella di puntatori `u16` dopo l'header da 10 byte, record con flow number, flag, sample rate, metadati, encoding, destinazioni, canali ed estensione opzionale (frame per pacchetto, classe media, nome NUL-terminato); `flow_type` multicast/unicast/sconosciuto e `media_mode` `native_dante` (1) / `rtp_aes67` (3).
+- **Stato flussi TX moderni (`parseTransmitterFlowStatusPage`, `0x2600`):** accettato per i protocolli `0x2809`, `0x280C`, `0x280F` con risultato `Success`; espone `maximum_flow_slots`, `reported_flow_count`, flussi e `unparsed_records`.
+- **Stato flussi RX moderni (`parseModernArcReceiverFlowStatusPage`, `0x3600`):** accettato per `0x2809`/`0x280C`/`0x280F` con `Success` o `MorePages`; directory delle dimensioni di `maximum_flow_slots` e tabella dei record segnalati. Righe audio (`0x1422`, 84 byte), righe estese (`0x1626`, 92 byte) e righe **video segmentate**, con `page_disposition` e `flows`.
+- **Pagine RX legacy (`parseReceiverFlowPage`, `0x3200`, protocolli `0x2729`/`0x2801`/`0x2809`/`0x280C`/`0x280F`):** il protocollo `0x27FF` deve essere normalizzato a `0x2729` prima del parsing. Ogni voce e un record fisso da 48 byte (`flags & 0x4000`, con identita RTP esterna solo se il trasporto e 3) oppure un record variabile corto con bitmap, descrittore di stato e `effective_subscription_identities`.
+- **Inventario a pagine (`FlowInventory`):** macchina a stati per direzione (`transmitter`/`receiver`), famiglia (`fixed`/`segmented`) e protocollo, con limite di pagine `1..256`; espone `snapshot()` e `state()` con il prossimo comando e l'eventuale inventario parziale. Rifiuta pagine oltre il limite, buste malformate, cambi di protocollo (consentito solo come downgrade nella prima pagina dell'inventario RX fisso), cambi di layout o capacita, identificativi nulli/ripetuti/fuori intervallo, pagine senza progresso e overflow a `0xFFFF`; una pagina rifiutata non modifica lo stato.
+
+### Limiti attuali
+
+- La libreria e coperta da `src/utils/netaudioProtocol.test.ts` (25 test) ma **non e ancora collegata a server o interfaccia**: e importata solo dai test.
+- Non vengono inviati comandi nativi a hardware commerciale; encoder e decoder locali restano quelli del dialetto di loopback (`src/utils/danteWire.ts`, `wire.hpp`, `danteWireLite.ts`).
+- Gli identificativi di sessione/transazione sono gestiti come interi a 16 bit (`nextMessageId`); eventuali campi a 64 bit delle buste native non sono ancora esposti come `BigInt`.
+- Restano da portare: parser di creazione flusso multicast `0x2601`, `findings.rs`, parser di risposte per dispositivo/identita/rete/intervalli receiver/clock/ConMon, stato canali `0x2400`/`0x3400`, riconciliazione nomi `0x2438` e capability canali di trasmissione `0x2032`. L'elenco e riportato anche in [CREDITS.md](CREDITS.md#idee-di-netaudio-non-ancora-portate).
 
 ---
 
@@ -107,12 +126,14 @@ Questi helper sono coperti da `src/utils/netaudioProtocol.test.ts`. L'invio di c
 - **NetAudio / `chris-ritsen/network-audio-controller`** - Autore: **Chris Ritsen**  
   Repository: <https://github.com/chris-ritsen/network-audio-controller>  
   Licenza: **Unlicense** (pubblico dominio)  
-  *Contributo:* fallback al layout di versione nota piu vicina `<=` alla versione annunciata, catalogo completo dei profili ARC (`0x2729`, `0x27FF`, `0x2801`, `0x2809`, `0x280C`, `0x280F`), mappatura firmware a nibble, capability e paginazione, validazione delle buste ARC/ConMon native, famiglie di autoraggio flussi e bitmap PCM, oltre allo spunto per scheduler a priorita e hardening del feed live.
+  *Contributo:* fallback al layout di versione nota piu vicina `<=` alla versione annunciata, catalogo completo dei profili ARC (`0x2729`, `0x27FF`, `0x2801`, `0x2809`, `0x280C`, `0x280F`), mappatura firmware a nibble, capability e paginazione, validazione delle buste ARC/ConMon native, famiglie di autoraggio flussi e bitmap PCM, parser di flussi TX/RX (inclusi i record video segmentati), heartbeat/EUI-64, `monitoringPayload` e macchina a stati `FlowInventory`, oltre allo spunto per scheduler a priorita e hardening del feed live.
 
 - **OpenVirtualSoundcard (`docs/PROTOCOL.md`)** - Repository: <https://github.com/armio/OpenVirtualSoundcard>  
   Licenza del repository upstream: **GPL-3.0-or-later**  
   *Uso nel presente progetto:* **solo riferimento informativo documentale** (nessun codice GPL copiato o derivato) per le convenzioni sugli offset (`p`, `c = p - 10`, `r = p - 24`, puntatori `u16` assoluti), gli identificativi di versione header ARC da 10 byte (`0x2729`, `0x27FF`, `0x2809`) e il mapping informativo delle porte UDP (`8700`, `8702`, `8800`).
 
-- **Licenze dei 10 moduli nativi CLI Dante Activator (Linux x86_64):** vedere `cpp/THIRD_PARTY_NOTICES.md`.
+- **Licenze dei 10 moduli nativi CLI Dante Activator (Linux x86_64):** vedere [`cpp/THIRD_PARTY_NOTICES.md`](../cpp/THIRD_PARTY_NOTICES.md).
+
+L'elenco completo di crediti, licenze, limiti e idee non ancora portate e in [CREDITS.md](CREDITS.md).
 
 *Dante e un marchio registrato di Audinate Pty Ltd. Questo progetto e indipendente e non affiliato ad Audinate.*
