@@ -66,7 +66,7 @@ function renderStatusCell(record: SubnetDiscoveryRecord) {
       return (
         <div className="flex flex-col gap-0.5">
           <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             Online · ACK
           </span>
           {record.conmonOnline !== undefined && (
@@ -79,21 +79,21 @@ function renderStatusCell(record: SubnetDiscoveryRecord) {
     case 'mdns_only':
       return (
         <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
-          <Wifi className="w-3.5 h-3.5 shrink-0" />
+          <Wifi className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           Solo mDNS
         </span>
       );
     case 'nack':
       return (
         <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           NACK
         </span>
       );
     case 'error':
       return (
         <span className="inline-flex items-center gap-1.5 font-medium text-red-700 dark:text-red-400">
-          <ServerCrash className="w-3.5 h-3.5 shrink-0" />
+          <ServerCrash className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           Errore
         </span>
       );
@@ -101,7 +101,7 @@ function renderStatusCell(record: SubnetDiscoveryRecord) {
     default:
       return (
         <span className="inline-flex items-center gap-1.5 font-medium text-slate-500 dark:text-slate-400">
-          <WifiOff className="w-3.5 h-3.5 shrink-0" />
+          <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           Timeout
         </span>
       );
@@ -325,8 +325,7 @@ export function SubnetDiscoveryView({
               onChange={(e) => {
                 if (e.target.value) setCidr(e.target.value);
               }}
-              className="h-9 px-2.5 text-[13px] rounded-md border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-700/50 dark:focus:ring-cyan-400/50"
-            >
+              className="h-9 px-2.5 text-[13px] rounded-md border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" >
               {!subnetOptions.some((o) => o.cidr === cidr) && (
                 <option value="">Subnet personalizzata</option>
               )}
@@ -353,8 +352,7 @@ export function SubnetDiscoveryView({
               onChange={(e) => setCidr(e.target.value)}
               placeholder="192.168.10.0/24"
               spellCheck={false}
-              className="h-9 px-2.5 font-mono text-[13px] rounded-md border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-700/50 dark:focus:ring-cyan-400/50"
-            />
+              className="h-9 px-2.5 font-mono text-[13px] rounded-md border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" />
           </div>
 
           {/* ARC Port input */}
@@ -372,8 +370,7 @@ export function SubnetDiscoveryView({
               max={65535}
               value={arcPort}
               onChange={(e) => setArcPort(e.target.value)}
-              className="h-9 px-2.5 font-mono tabular-nums text-[13px] rounded-md border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-700/50 dark:focus:ring-cyan-400/50"
-            />
+              className="h-9 px-2.5 font-mono tabular-nums text-[13px] rounded-md border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
           </div>
 
           {/* Primary Scan Action */}
@@ -384,12 +381,12 @@ export function SubnetDiscoveryView({
           >
             {scanning ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                 Scansione…
               </>
             ) : (
               <>
-                <Radar className="w-4 h-4" />
+                <Radar className="w-4 h-4" aria-hidden="true" />
                 Scansiona Subnet
               </>
             )}
@@ -404,7 +401,7 @@ export function SubnetDiscoveryView({
                 type="checkbox"
                 checked={includeMdns}
                 onChange={(e) => setIncludeMdns(e.target.checked)}
-                className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-cyan-700 focus:ring-cyan-600"
+                className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-cyan-700 focus:ring-cyan-600 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               />
               Include mDNS (mDNSResponder embedded / 224.0.0.251)
             </label>
@@ -413,7 +410,7 @@ export function SubnetDiscoveryView({
                 type="checkbox"
                 checked={includeUnresponsive}
                 onChange={(e) => setIncludeUnresponsive(e.target.checked)}
-                className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-cyan-700 focus:ring-cyan-600"
+                className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-cyan-700 focus:ring-cyan-600 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
               />
               Mostra host offline / timeout
             </label>
@@ -430,7 +427,7 @@ export function SubnetDiscoveryView({
           role="alert"
           className="flex items-start gap-2.5 px-4 py-3 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 text-[13px] text-red-800 dark:text-red-300"
         >
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{scanError}</span>
         </div>
       )}
@@ -482,10 +479,10 @@ export function SubnetDiscoveryView({
               <button
                 type="button"
                 onClick={() => setShowNotes((prev) => !prev)}
-                className="inline-flex items-center gap-1 text-[12px] font-medium text-slate-600 dark:text-slate-400 hover:text-cyan-800 dark:hover:text-cyan-300"
+                className="inline-flex items-center gap-1 text-[12px] font-medium text-slate-600 dark:text-slate-400 hover:text-cyan-800 dark:hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
               >
                 Note scansione ({lastScan.notes.length})
-                {showNotes ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                {showNotes ? <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
               </button>
             )}
           </div>
@@ -504,14 +501,14 @@ export function SubnetDiscoveryView({
       {lastScan && lastScan.results.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="relative flex-1 min-w-[220px] max-w-sm">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
-              type="text"
+              type="search"
+              aria-label="Filtra IP, nome dispositivo o modello"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filtra IP, nome dispositivo o modello…"
-              className="w-full h-9 pl-8.5 pr-3 text-[12.5px] rounded-md border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-700/50 dark:focus:ring-cyan-400/50"
-            />
+              className="w-full h-9 pl-8.5 pr-3 text-[12.5px] rounded-md border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
           </div>
 
           <div
@@ -533,11 +530,12 @@ export function SubnetDiscoveryView({
                   key={opt.id}
                   type="button"
                   onClick={() => setStatusFilter(opt.id)}
+                  aria-pressed={active}
                   className={`px-2.5 py-1 rounded font-medium whitespace-nowrap transition-colors ${
                     active
                       ? 'bg-cyan-800 text-white dark:bg-cyan-500 dark:text-slate-950'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
+                  } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer`}
                 >
                   {opt.label}
                 </button>
@@ -550,7 +548,7 @@ export function SubnetDiscoveryView({
       {/* Results Area */}
       {!lastScan ? (
         <div className="bg-white dark:bg-[#161B22] border border-slate-200 dark:border-[#2B3340] rounded-lg px-6 py-14 text-center flex flex-col items-center gap-3">
-          <Radar className="w-8 h-8 text-slate-400 dark:text-slate-500" />
+          <Radar className="w-8 h-8 text-slate-400 dark:text-slate-500" aria-hidden="true" />
           <div className="max-w-md space-y-1">
             <h2 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100">
               Scansione subnet locale Dante
@@ -566,15 +564,15 @@ export function SubnetDiscoveryView({
             type="button"
             disabled={scanning}
             onClick={() => void handleRunScan()}
-            className="mt-1 h-9 px-4 inline-flex items-center gap-2 text-[13px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 rounded-md transition-colors"
+            className="mt-1 h-9 px-4 inline-flex items-center gap-2 text-[13px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
           >
-            <Radar className="w-4 h-4" />
+            <Radar className="w-4 h-4" aria-hidden="true" />
             Avvia prima scansione
           </button>
         </div>
       ) : lastScan.results.length === 0 ? (
         <div className="bg-white dark:bg-[#161B22] border border-slate-200 dark:border-[#2B3340] rounded-lg px-6 py-12 text-center flex flex-col items-center gap-2">
-          <WifiOff className="w-7 h-7 text-slate-400 dark:text-slate-500" />
+          <WifiOff className="w-7 h-7 text-slate-400 dark:text-slate-500" aria-hidden="true" />
           <h2 className="text-[14.5px] font-semibold text-slate-900 dark:text-slate-100">
             Nessun dispositivo Dante rilevato in {lastScan.cidr}
           </h2>
@@ -646,22 +644,22 @@ export function SubnetDiscoveryView({
                               <button
                                 type="button"
                                 onClick={onOpenRouting}
-                                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+                                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                               >
                                 In Routing
-                                {onOpenRouting && <ArrowRight className="w-3 h-3" />}
+                                {onOpenRouting && <ArrowRight className="w-3 h-3" aria-hidden="true" />}
                               </button>
                             )}
                             <button
                               type="button"
                               disabled={isSyncing}
                               onClick={() => void handleSyncRow(row)}
-                              className="h-7 px-2.5 inline-flex items-center gap-1.5 text-[12px] font-medium rounded border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-800 dark:text-slate-200 hover:border-cyan-700 hover:text-cyan-800 dark:hover:border-cyan-400 dark:hover:text-cyan-300 disabled:opacity-60 transition-colors"
+                              className="h-7 px-2.5 inline-flex items-center gap-1.5 text-[12px] font-medium rounded border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-800 dark:text-slate-200 hover:border-cyan-700 hover:text-cyan-800 dark:hover:border-cyan-400 dark:hover:text-cyan-300 disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                             >
                               {isSyncing ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                               ) : (
-                                <RefreshCw className="w-3.5 h-3.5" />
+                                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                               )}
                               {alreadyInRouting ? 'Aggiorna' : 'Sincronizza'}
                             </button>
@@ -734,10 +732,10 @@ export function SubnetDiscoveryView({
                         <button
                           type="button"
                           onClick={onOpenRouting}
-                          className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700 dark:text-emerald-400"
+                          className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700 dark:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                         >
                           In Routing
-                          {onOpenRouting && <ArrowRight className="w-3.5 h-3.5" />}
+                          {onOpenRouting && <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />}
                         </button>
                       ) : (
                         <span className="text-[11.5px] text-slate-400 truncate">{row.detail}</span>
@@ -746,12 +744,12 @@ export function SubnetDiscoveryView({
                         type="button"
                         disabled={isSyncing}
                         onClick={() => void handleSyncRow(row)}
-                        className="h-8 px-3 inline-flex items-center gap-1.5 text-[12.5px] font-medium rounded-md border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-800 dark:text-slate-200 disabled:opacity-60 shrink-0"
+                        className="h-8 px-3 inline-flex items-center gap-1.5 text-[12.5px] font-medium rounded-md border border-slate-300 dark:border-[#303947] bg-white dark:bg-[#0D1117] text-slate-800 dark:text-slate-200 disabled:opacity-60 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                       >
                         {isSyncing ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                         ) : (
-                          <RefreshCw className="w-3.5 h-3.5" />
+                          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                         )}
                         {alreadyInRouting ? 'Aggiorna' : 'Sincronizza'}
                       </button>

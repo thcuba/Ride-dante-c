@@ -349,7 +349,7 @@ export function DeviceViewModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Device View: ${device.name}`}
-      className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4 overscroll-contain"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -363,7 +363,7 @@ export function DeviceViewModal({
                 {device.name}
               </h2>
               {device.security.locked && (
-                <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
               )}
             </div>
             <p className="text-[12px] text-slate-500 dark:text-slate-400 font-mono truncate">
@@ -385,18 +385,18 @@ export function DeviceViewModal({
                 device.identifying
                   ? 'bg-amber-500 text-slate-950 border-amber-500'
                   : 'bg-white dark:bg-[#0D1117] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#2B3340] hover:bg-slate-100 dark:hover:bg-[#1C222B]'
-              }`}
+              } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer`}
             >
-              <Lightbulb className="w-3.5 h-3.5" />
+              <Lightbulb className="w-3.5 h-3.5" aria-hidden="true" />
               Identify
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="Chiudi Device View"
-              className="p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 rounded-md hover:bg-slate-200/70 dark:hover:bg-[#1C222B]"
+              className="p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 rounded-md hover:bg-slate-200/70 dark:hover:bg-[#1C222B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -417,7 +417,7 @@ export function DeviceViewModal({
                   active
                     ? 'text-cyan-800 dark:text-cyan-300'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer`}
               >
                 {t.label}
                 {active && (
@@ -444,9 +444,9 @@ export function DeviceViewModal({
                   <button
                     type="button"
                     onClick={() => setMetersLive((v) => !v)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md bg-white dark:bg-[#0D1117] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1C222B]"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md bg-white dark:bg-[#0D1117] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1C222B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                   >
-                    {metersLive ? <Pause className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                    {metersLive ? <Pause className="w-3.5 h-3.5" aria-hidden="true" /> : <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />}
                     {metersLive ? 'Meter Live (Pausa)' : 'Avvia Meter'}
                   </button>
                   {device.subscriptions.length > 0 && !device.security.locked && (
@@ -461,14 +461,14 @@ export function DeviceViewModal({
                             onClearAllDeviceRx(device.id);
                             setConfirmClearAll(false);
                           }}
-                          className="px-2.5 py-1 bg-red-700 text-white rounded font-medium hover:bg-red-800"
+                          className="px-2.5 py-1 bg-red-700 text-white rounded font-medium hover:bg-red-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                         >
                           Conferma
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmClearAll(false)}
-                          className="px-2 py-1 border border-slate-200 dark:border-[#2B3340] rounded text-slate-700 dark:text-slate-300"
+                          className="px-2 py-1 border border-slate-200 dark:border-[#2B3340] rounded text-slate-700 dark:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                         >
                           Annulla
                         </button>
@@ -477,9 +477,9 @@ export function DeviceViewModal({
                       <button
                         type="button"
                         onClick={() => setConfirmClearAll(true)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/70 rounded-md hover:bg-red-50 dark:hover:bg-red-950/30"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/70 rounded-md hover:bg-red-50 dark:hover:bg-red-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         Scollega tutti gli Rx
                       </button>
                     )
@@ -521,22 +521,22 @@ export function DeviceViewModal({
                               <div className="flex items-center gap-1.5">
                                 <input
                                   type="text"
+                                  aria-label={`Rinomina etichetta Rx ${ch.label}`}
                                   value={editingRxText}
                                   onChange={(e) => setEditingRxText(e.target.value)}
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter') commitRxLabel(ch.id, ch.label);
                                     if (e.key === 'Escape') setEditingRxId(null);
                                   }}
-                                  className="px-2 py-0.5 text-[12px] font-mono bg-white dark:bg-[#0D1117] border border-cyan-600 rounded w-36"
-                                  autoFocus
-                                />
+                                  className="px-2 py-0.5 text-[12px] font-mono bg-white dark:bg-[#0D1117] border border-cyan-600 rounded w-36 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
+                                  autoFocus autoComplete="off" spellCheck={false} />
                                 <button
                                   type="button"
                                   onClick={() => commitRxLabel(ch.id, ch.label)}
-                                  className="text-emerald-700 dark:text-emerald-400"
+                                  className="text-emerald-700 dark:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                                   aria-label="Salva etichetta Rx"
                                 >
-                                  <Check className="w-4 h-4" />
+                                  <Check className="w-4 h-4" aria-hidden="true" />
                                 </button>
                               </div>
                             ) : (
@@ -547,7 +547,7 @@ export function DeviceViewModal({
                                   setEditingRxId(ch.id);
                                   setEditingRxText(ch.label);
                                 }}
-                                className="font-mono text-slate-900 dark:text-slate-100 hover:underline disabled:no-underline"
+                                className="font-mono text-slate-900 dark:text-slate-100 hover:underline disabled:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                               >
                                 {ch.label}
                               </button>
@@ -573,7 +573,7 @@ export function DeviceViewModal({
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-medium">
-                                <AlertTriangle className="w-3.5 h-3.5" />
+                                <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                                 {resolved?.status === 'sample_rate_mismatch'
                                   ? 'Mismatch kHz'
                                   : 'Irrisolto'}
@@ -594,8 +594,7 @@ export function DeviceViewModal({
                                 onAssignSubscription(device.id, ch.id, txDev, txCh);
                               }}
                               aria-label={`Sorgente per canale ${ch.label}`}
-                              className="w-full max-w-[260px] px-2 py-1 text-[12px] font-mono bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded disabled:opacity-60"
-                            >
+                              className="w-full max-w-[260px] px-2 py-1 text-[12px] font-mono bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" >
                               <option value="">— Nessuna sorgente —</option>
                               {txSources.map((src) => (
                                 <option key={src.value} value={src.value}>
@@ -610,7 +609,7 @@ export function DeviceViewModal({
                                 type="button"
                                 disabled={device.security.locked}
                                 onClick={() => onClearSubscription(device.id, ch.id)}
-                                className="text-[11px] text-red-700 dark:text-red-400 hover:underline disabled:opacity-40"
+                                className="text-[11px] text-red-700 dark:text-red-400 hover:underline disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                               >
                                 Scollega
                               </button>
@@ -637,9 +636,9 @@ export function DeviceViewModal({
                   <button
                     type="button"
                     onClick={() => setMetersLive((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline"
+                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                   >
-                    {metersLive ? <Pause className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                    {metersLive ? <Pause className="w-3 h-3" aria-hidden="true" /> : <Volume2 className="w-3 h-3" aria-hidden="true" />}
                     {metersLive ? 'Pausa meter' : 'Avvia meter'}
                   </button>
                 </div>
@@ -666,7 +665,7 @@ export function DeviceViewModal({
                               checked={selectedMcastChs.includes(ch.id)}
                               onChange={() => toggleMcastChannelSelection(ch.id)}
                               aria-label={`Includi canale ${ch.label} in nuovo flusso multicast`}
-                              className="accent-sky-700 cursor-pointer"
+                              className="accent-sky-700 cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                             />
                           </td>
                           <td className="py-1.5 px-3 font-mono tabular-nums text-slate-500">
@@ -677,22 +676,22 @@ export function DeviceViewModal({
                               <div className="flex items-center gap-1.5">
                                 <input
                                   type="text"
+                                  aria-label={`Rinomina etichetta Tx ${ch.label}`}
                                   value={editingTxText}
                                   onChange={(e) => setEditingTxText(e.target.value)}
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter') commitTxLabel(ch.id, ch.label);
                                     if (e.key === 'Escape') setEditingTxId(null);
                                   }}
-                                  className="px-2 py-0.5 text-[12px] font-mono bg-white dark:bg-[#0D1117] border border-cyan-600 rounded w-36"
-                                  autoFocus
-                                />
+                                  className="px-2 py-0.5 text-[12px] font-mono bg-white dark:bg-[#0D1117] border border-cyan-600 rounded w-36 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
+                                  autoFocus autoComplete="off" spellCheck={false} />
                                 <button
                                   type="button"
                                   onClick={() => commitTxLabel(ch.id, ch.label)}
-                                  className="text-emerald-700 dark:text-emerald-400"
+                                  className="text-emerald-700 dark:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                                   aria-label="Salva etichetta Tx"
                                 >
-                                  <Check className="w-4 h-4" />
+                                  <Check className="w-4 h-4" aria-hidden="true" />
                                 </button>
                               </div>
                             ) : (
@@ -703,7 +702,7 @@ export function DeviceViewModal({
                                   setEditingTxId(ch.id);
                                   setEditingTxText(ch.label);
                                 }}
-                                className="font-mono text-slate-900 dark:text-slate-100 hover:underline disabled:no-underline"
+                                className="font-mono text-slate-900 dark:text-slate-100 hover:underline disabled:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                               >
                                 {ch.label}
                               </button>
@@ -740,7 +739,7 @@ export function DeviceViewModal({
                   </div>
                   <div className="h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                     <div
-                      className={`h-full transition-all ${
+                      className={`h-full transition-[background-color,transform,opacity,border-color] ${
                         flowUsage.txFlowsUsed >= device.maxTxFlows
                           ? 'bg-red-600'
                           : flowUsage.txFlowsUsed / Math.max(1, device.maxTxFlows) > 0.75
@@ -778,7 +777,7 @@ export function DeviceViewModal({
                       checked={mcastAes67}
                       onChange={(e) => setMcastAes67(e.target.checked)}
                       disabled={!device.aes67.enabled}
-                      className="accent-cyan-700"
+                      className="accent-cyan-700 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     />
                     Formato flusso AES67 (porta RTP 5004)
                   </label>
@@ -786,9 +785,9 @@ export function DeviceViewModal({
                     type="button"
                     disabled={selectedMcastChs.length === 0 || device.security.locked}
                     onClick={handleCreateMulticastFlow}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-[12px] font-medium text-white bg-sky-700 hover:bg-sky-800 rounded-md disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-[12px] font-medium text-white bg-sky-700 hover:bg-sky-800 rounded-md disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     Crea Flusso Multicast
                   </button>
                 </div>
@@ -830,9 +829,9 @@ export function DeviceViewModal({
                                 type="button"
                                 onClick={() => setExpandedSdpFlowId(isSdpOpen ? null : flow.id)}
                                 aria-label={`Mostra SDP per flusso ${flow.address}`}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium border border-slate-200 dark:border-[#2B3340] rounded text-cyan-800 dark:text-cyan-300 hover:bg-slate-100 dark:hover:bg-[#1C222B]"
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium border border-slate-200 dark:border-[#2B3340] rounded text-cyan-800 dark:text-cyan-300 hover:bg-slate-100 dark:hover:bg-[#1C222B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                               >
-                                <FileCode2 className="w-3.5 h-3.5" />
+                                <FileCode2 className="w-3.5 h-3.5" aria-hidden="true" />
                                 SDP
                               </button>
                               <button
@@ -840,9 +839,9 @@ export function DeviceViewModal({
                                 disabled={device.security.locked}
                                 onClick={() => handleRemoveMulticastFlow(flow.id, flow.address)}
                                 aria-label={`Rimuovi flusso ${flow.address}`}
-                                className="text-slate-400 hover:text-red-700 dark:hover:text-red-400 p-1 disabled:opacity-40"
+                                className="text-slate-400 hover:text-red-700 dark:hover:text-red-400 p-1 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                               >
-                                <Trash2 className="w-4 h-4" />
+                                <Trash2 className="w-4 h-4" aria-hidden="true" />
                               </button>
                             </div>
                           </div>
@@ -856,17 +855,17 @@ export function DeviceViewModal({
                                   <button
                                     type="button"
                                     onClick={() => handleCopySdp(flow.id, sdp)}
-                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline"
+                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                                   >
-                                    {copiedSdpId === flow.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                    {copiedSdpId === flow.id ? <Check className="w-3 h-3" aria-hidden="true" /> : <Copy className="w-3 h-3" aria-hidden="true" />}
                                     {copiedSdpId === flow.id ? 'Copiato' : 'Copia'}
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleDownloadSdp(flow.address, sdp)}
-                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline"
+                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                                   >
-                                    <Download className="w-3 h-3" />
+                                    <Download className="w-3 h-3" aria-hidden="true" />
                                     .sdp
                                   </button>
                                 </div>
@@ -998,12 +997,11 @@ export function DeviceViewModal({
                     disabled={device.security.locked}
                     value={nameDraft}
                     onChange={(e) => setNameDraft(e.target.value)}
-                    className="flex-1 px-3 py-1.5 text-[13px] font-mono bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md disabled:opacity-60"
-                  />
+                    className="flex-1 px-3 py-1.5 text-[13px] font-mono bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
                   <button
                     type="submit"
                     disabled={device.security.locked}
-                    className="px-4 py-1.5 text-[12.5px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 rounded-md disabled:opacity-40"
+                    className="px-4 py-1.5 text-[12.5px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 rounded-md disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                   >
                     Rinomina
                   </button>
@@ -1030,8 +1028,7 @@ export function DeviceViewModal({
                         'Device'
                       )
                     }
-                    className="px-2.5 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md"
-                  >
+                    className="px-2.5 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md" autoComplete="off" >
                     {SAMPLE_RATES.map((sr) => (
                       <option key={sr} value={sr}>
                         {sr / 1000} kHz
@@ -1056,8 +1053,7 @@ export function DeviceViewModal({
                         'Device'
                       )
                     }
-                    className="px-2.5 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md"
-                  >
+                    className="px-2.5 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md" autoComplete="off" >
                     {ENCODINGS.map((enc) => (
                       <option key={enc} value={enc}>
                         {enc}
@@ -1082,8 +1078,7 @@ export function DeviceViewModal({
                         'Device'
                       )
                     }
-                    className="px-2.5 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md"
-                  >
+                    className="px-2.5 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md" autoComplete="off" >
                     {LATENCIES.map((lat) => (
                       <option key={lat} value={lat}>
                         {lat.toFixed(2)} ms
@@ -1123,9 +1118,9 @@ export function DeviceViewModal({
                       'Device'
                     )
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md hover:bg-slate-100 dark:hover:bg-[#1C222B] disabled:opacity-40 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md hover:bg-slate-100 dark:hover:bg-[#1C222B] disabled:opacity-40 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   Reboot
                 </button>
               </div>
@@ -1166,7 +1161,7 @@ export function DeviceViewModal({
                         device.switchMode === mode
                           ? 'bg-cyan-800 text-white border-cyan-800 dark:bg-cyan-500 dark:text-slate-950 dark:border-cyan-500'
                           : 'bg-white dark:bg-[#0D1117] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#2B3340]'
-                      }`}
+                      } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer`}
                     >
                       {mode}
                     </button>
@@ -1185,7 +1180,7 @@ export function DeviceViewModal({
                       checked={primMode === 'DHCP'}
                       onChange={() => setPrimMode('DHCP')}
                       disabled={device.security.locked}
-                      className="accent-cyan-700"
+                      className="accent-cyan-700 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     />
                     Ottieni IP automaticamente (DHCP)
                   </label>
@@ -1195,7 +1190,7 @@ export function DeviceViewModal({
                       checked={primMode === 'Static'}
                       onChange={() => setPrimMode('Static')}
                       disabled={device.security.locked}
-                      className="accent-cyan-700"
+                      className="accent-cyan-700 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     />
                     Configura manualmente (Statico)
                   </label>
@@ -1212,8 +1207,7 @@ export function DeviceViewModal({
                       disabled={primMode !== 'Static' || device.security.locked}
                       value={primIp}
                       onChange={(e) => setPrimIp(e.target.value)}
-                      className="mt-1 w-full px-2.5 py-1.5 font-mono text-[12.5px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded disabled:opacity-50"
-                    />
+                      className="mt-1 w-full px-2.5 py-1.5 font-mono text-[12.5px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
                   </div>
                   <div>
                     <label htmlFor="mask-prim" className="text-[11px] text-slate-500">
@@ -1225,8 +1219,7 @@ export function DeviceViewModal({
                       disabled={primMode !== 'Static' || device.security.locked}
                       value={primMask}
                       onChange={(e) => setPrimMask(e.target.value)}
-                      className="mt-1 w-full px-2.5 py-1.5 font-mono text-[12.5px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded disabled:opacity-50"
-                    />
+                      className="mt-1 w-full px-2.5 py-1.5 font-mono text-[12.5px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
                   </div>
                   <div>
                     <label htmlFor="gw-prim" className="text-[11px] text-slate-500">
@@ -1238,8 +1231,7 @@ export function DeviceViewModal({
                       disabled={primMode !== 'Static' || device.security.locked}
                       value={primGw}
                       onChange={(e) => setPrimGw(e.target.value)}
-                      className="mt-1 w-full px-2.5 py-1.5 font-mono text-[12.5px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded disabled:opacity-50"
-                    />
+                      className="mt-1 w-full px-2.5 py-1.5 font-mono text-[12.5px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
                   </div>
                 </div>
 
@@ -1251,7 +1243,7 @@ export function DeviceViewModal({
                   <button
                     type="submit"
                     disabled={device.security.locked}
-                    className="px-4 py-1.5 text-[12.5px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 rounded-md disabled:opacity-40"
+                    className="px-4 py-1.5 text-[12.5px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 rounded-md disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                   >
                     Applica Configurazione IP
                   </button>
@@ -1291,7 +1283,7 @@ export function DeviceViewModal({
                         'AES67'
                       )
                     }
-                    className="w-4 h-4 accent-cyan-700"
+                    className="w-4 h-4 accent-cyan-700 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                   />
                   Abilita modalità AES67
                 </label>
@@ -1311,8 +1303,7 @@ export function DeviceViewModal({
                         aes67: { ...d.aes67, prefix: e.target.value },
                       }))
                     }
-                    className="w-36 px-2.5 py-1.5 font-mono text-[12.5px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded disabled:opacity-50"
-                  />
+                    className="w-36 px-2.5 py-1.5 font-mono text-[12.5px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
                 </div>
               </div>
 
@@ -1322,9 +1313,9 @@ export function DeviceViewModal({
               >
                 <div className="flex items-center gap-2">
                   {device.security.locked ? (
-                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                   ) : (
-                    <Unlock className="w-4 h-4 text-slate-500" />
+                    <Unlock className="w-4 h-4 text-slate-500" aria-hidden="true" />
                   )}
                   <h3 className="text-[14px] font-semibold text-slate-900 dark:text-slate-100">
                     Device Lock (Protezione Live)
@@ -1342,13 +1333,12 @@ export function DeviceViewModal({
                     maxLength={4}
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
-                    placeholder={device.security.locked ? 'Inserisci PIN' : 'Nuovo PIN (es. 1234)'}
+                    placeholder={device.security.locked ? 'Inserisci PIN?' : 'Nuovo PIN (es. 1234)?'}
                     aria-label="PIN Device Lock"
-                    className="w-44 px-3 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md"
-                  />
+                    className="w-44 px-3 py-1.5 font-mono text-[13px] bg-white dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
                   <button
                     type="submit"
-                    className="px-4 py-1.5 text-[12.5px] font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 rounded-md"
+                    className="px-4 py-1.5 text-[12.5px] font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                   >
                     {device.security.locked ? 'Sblocca' : 'Blocca'}
                   </button>
@@ -1371,7 +1361,7 @@ function LevelMeterBar({ db, compact = false }: { db: number; compact?: boolean 
   return (
     <div className={`flex items-center gap-2 ${compact ? 'justify-end' : ''}`}>
       <div className={`${compact ? 'w-16' : 'w-20'} h-2 bg-slate-200 dark:bg-slate-800 rounded-sm overflow-hidden shrink-0`}>
-        <div className={`h-full transition-all duration-300 ${color}`} style={{ width: `${pct}%` }} />
+        <div className={`h-full transition-[background-color,transform,opacity,border-color] duration-300 ${color}`} style={{ width: `${pct}%` }} />
       </div>
       <span className="font-mono tabular-nums text-[10.5px] text-slate-500 w-10 text-right shrink-0">
         {db.toFixed(0)}dB

@@ -29,9 +29,9 @@ export function TopBar({ activeTab, onSelectTab, onSavePreset }: TopBarProps) {
           height={28}
           className="w-7 h-7 rounded-md object-cover border border-slate-200 dark:border-[#2B3340] shrink-0"
         />
-        <span className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-[#E6EDF3] whitespace-nowrap">
+        <h1 className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-[#E6EDF3] whitespace-nowrap">
           Dante Control Linux
-        </span>
+        </h1>
       </div>
 
       {/* Zone 2: Primary navigation links (clean typography with bottom active rule) */}
@@ -47,7 +47,7 @@ export function TopBar({ activeTab, onSelectTab, onSavePreset }: TopBarProps) {
               type="button"
               onClick={() => onSelectTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`relative h-full flex items-center text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 ${
+              className={`relative h-full flex items-center text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 ${
                 isActive
                   ? 'text-cyan-800 dark:text-cyan-300'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -70,7 +70,7 @@ export function TopBar({ activeTab, onSelectTab, onSavePreset }: TopBarProps) {
         <button
           type="button"
           onClick={onSavePreset}
-          className="px-3.5 md:px-4 py-1.5 text-[13px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-cyan-700 dark:focus-visible:ring-cyan-400"
+          className="px-3.5 md:px-4 py-1.5 text-[13px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-cyan-700 dark:focus-visible:ring-cyan-400"
         >
           Salva Preset
         </button>

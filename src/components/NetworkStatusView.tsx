@@ -24,13 +24,13 @@ export function NetworkStatusView({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-[#161B22] border border-slate-200 dark:border-[#2B3340] rounded-lg px-4 py-3 text-[13px]">
         <div className="flex flex-wrap items-center gap-3 text-slate-700 dark:text-slate-300">
-          <Network className="w-4 h-4 text-cyan-800 dark:text-cyan-400 shrink-0" />
+          <Network className="w-4 h-4 text-cyan-800 dark:text-cyan-400 shrink-0" aria-hidden="true" />
           <span>
             Traffico stimato rete audio:{' '}
             <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
               {totalTxBandwidth.toFixed(1)} Mbps Tx
             </strong>
-            <span className="mx-1.5 text-slate-400">/</span>
+            <span className="mx-1.5 text-slate-400" aria-hidden="true">/</span>
             <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
               {totalRxBandwidth.toFixed(1)} Mbps Rx
             </strong>
@@ -46,12 +46,12 @@ export function NetworkStatusView({
           </span>
         ) : subnetMismatches.size > 0 ? (
           <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-amber-700 dark:text-amber-400">
-            <AlertTriangle className="w-4 h-4" />
+            <AlertTriangle className="w-4 h-4" aria-hidden="true" />
             {subnetMismatches.size} conflitti di subnet rilevati
           </span>
         ) : (
           <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-emerald-700 dark:text-emerald-400">
-            <CheckCircle2 className="w-4 h-4" />
+            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
             Tutti i nodi attivi sulla stessa subnet
           </span>
         )}
@@ -94,7 +94,7 @@ export function NetworkStatusView({
                     <button
                       type="button"
                       onClick={() => onOpenDeviceView(dev.id, 'network')}
-                      className="text-slate-900 dark:text-slate-100 hover:text-cyan-800 dark:hover:text-cyan-300 hover:underline text-left"
+                      className="text-slate-900 dark:text-slate-100 hover:text-cyan-800 dark:hover:text-cyan-300 hover:underline text-left cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     >
                       {dev.name}
                     </button>
@@ -110,17 +110,17 @@ export function NetworkStatusView({
                   <td className="px-3">
                     {!dev.primaryNet.linkUp ? (
                       <span className="inline-flex items-center gap-1 text-red-700 dark:text-red-400 font-medium">
-                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                         Link Down
                       </span>
                     ) : isSlowLink ? (
                       <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-medium font-mono tabular-nums text-[12px]">
-                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                         100 Mbps Full
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-mono tabular-nums text-[12px]">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                         1 Gbps Full
                       </span>
                     )}
@@ -167,7 +167,7 @@ export function NetworkStatusView({
                     <button
                       type="button"
                       onClick={() => onOpenDeviceView(dev.id, 'network')}
-                      className="text-[11.5px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline whitespace-nowrap"
+                      className="text-[11.5px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline whitespace-nowrap cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     >
                       IP Config
                     </button>

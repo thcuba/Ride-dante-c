@@ -321,7 +321,7 @@ export function LinuxHostView({
                   active
                     ? 'text-cyan-800 dark:text-cyan-300'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer`}
               >
                 <Icon className="w-3.5 h-3.5" />
                 {item.label}
@@ -354,18 +354,18 @@ export function LinuxHostView({
                 <button
                   type="button"
                   onClick={loadInterfaces}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md bg-white dark:bg-[#0D1117] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1C222B]"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md bg-white dark:bg-[#0D1117] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1C222B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingIfaces ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingIfaces ? 'animate-spin' : ''}`} aria-hidden="true" />
                   Aggiorna
                 </button>
                 <button
                   type="button"
                   onClick={runNetworkScan}
                   disabled={scanning}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 rounded-md disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 rounded-md disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <Radio className={`w-3.5 h-3.5 ${scanning ? 'animate-pulse' : ''}`} />
+                  <Radio className={`w-3.5 h-3.5 ${scanning ? 'animate-pulse' : ''}`} aria-hidden="true" />
                   {scanning ? 'Scansione in corso…' : 'Scansione mDNS / ARC'}
                 </button>
               </div>
@@ -397,7 +397,7 @@ export function LinuxHostView({
                           checked={selectedIface === iface.name}
                           onChange={() => setSelectedIface(iface.name)}
                           aria-label={`Seleziona interfaccia ${iface.name}`}
-                          className="accent-cyan-700 cursor-pointer"
+                          className="accent-cyan-700 cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                         />
                       </td>
                       <td className="py-2 px-3 font-medium text-slate-900 dark:text-slate-100">
@@ -458,7 +458,7 @@ export function LinuxHostView({
             <section className="bg-white dark:bg-[#161B22] border border-slate-200 dark:border-[#2B3340] rounded-lg p-5 flex flex-col gap-3">
               <div>
                 <h2 className="text-[14px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <Send className="w-4 h-4 text-cyan-800 dark:text-cyan-400" />
+                  <Send className="w-4 h-4 text-cyan-800 dark:text-cyan-400" aria-hidden="true" />
                   Probe ARC Diretto (UDP 4440)
                 </h2>
                 <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -472,23 +472,22 @@ export function LinuxHostView({
                   onChange={(e) => setProbeIp(e.target.value)}
                   placeholder="es. 192.168.10.20"
                   aria-label="Indirizzo IPv4 destinazione probe ARC"
-                  className="flex-1 min-w-[160px] px-3 py-1.5 font-mono text-[12.5px] bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md"
-                />
+                  className="flex-1 min-w-[160px] px-3 py-1.5 font-mono text-[12.5px] bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" spellCheck={false} />
                 <button
                   type="submit"
                   disabled={probing || syncingIp}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 rounded-md disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium text-white bg-cyan-800 hover:bg-cyan-900 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 rounded-md disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
                   {probing ? 'Invio…' : 'Probe Nome'}
                 </button>
                 <button
                   type="button"
                   onClick={runDirectIpSync}
                   disabled={probing || syncingIp}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-[#0D1117] hover:bg-slate-50 dark:hover:bg-[#1C222B] border border-slate-300 dark:border-[#2B3340] rounded-md disabled:opacity-50 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-[#0D1117] hover:bg-slate-50 dark:hover:bg-[#1C222B] border border-slate-300 dark:border-[#2B3340] rounded-md disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${syncingIp ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncingIp ? 'animate-spin' : ''}`} aria-hidden="true" />
                   {syncingIp ? 'Sincronizzo…' : 'Connetti Nodo IP'}
                 </button>
               </form>
@@ -515,7 +514,7 @@ export function LinuxHostView({
             <section className="bg-white dark:bg-[#161B22] border border-slate-200 dark:border-[#2B3340] rounded-lg p-5 flex flex-col gap-3">
               <div>
                 <h2 className="text-[14px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <Radio className="w-4 h-4 text-cyan-800 dark:text-cyan-400" />
+                  <Radio className="w-4 h-4 text-cyan-800 dark:text-cyan-400" aria-hidden="true" />
                   Query mDNS Raw (UDP 5353)
                 </h2>
                 <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -527,9 +526,9 @@ export function LinuxHostView({
                   type="button"
                   onClick={runMdnsBrowse}
                   disabled={browsingMdns}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white rounded-md disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white rounded-md disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <Radio className="w-3.5 h-3.5" />
+                  <Radio className="w-3.5 h-3.5" aria-hidden="true" />
                   {browsingMdns ? 'Ascolto 1,1 s…' : 'Query mDNS Raw'}
                 </button>
               </div>
@@ -579,7 +578,7 @@ export function LinuxHostView({
                         protoFilter === pf
                           ? 'bg-white dark:bg-[#1C222B] text-slate-900 dark:text-slate-100'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
+                      } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer`}
                     >
                       {pf === 'ALL' ? 'Tutti' : pf}
                     </button>
@@ -588,9 +587,9 @@ export function LinuxHostView({
                 <button
                   type="button"
                   onClick={onClearPackets}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1C222B]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1C222B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   Svuota
                 </button>
               </div>
@@ -657,13 +656,13 @@ export function LinuxHostView({
             <button
               type="button"
               onClick={onExportXml}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md bg-white dark:bg-[#0D1117] text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1C222B]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md bg-white dark:bg-[#0D1117] text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1C222B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
               Scarica .xml
             </button>
             <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md bg-white dark:bg-[#0D1117] text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1C222B] cursor-pointer">
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               Importa .xml
               <input
                 type="file"
@@ -702,7 +701,7 @@ export function LinuxHostView({
                       <button
                         type="button"
                         onClick={() => onImportXmlText(p.xml)}
-                        className="text-[12px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline"
+                        className="text-[12px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                       >
                         Carica
                       </button>
@@ -710,9 +709,9 @@ export function LinuxHostView({
                         type="button"
                         onClick={() => onDeletePreset(p.id)}
                         aria-label={`Elimina preset ${p.name}`}
-                        className="text-slate-400 hover:text-red-700 dark:hover:text-red-400 p-1"
+                        className="text-slate-400 hover:text-red-700 dark:hover:text-red-400 p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -746,7 +745,7 @@ function PacketRow({
         className="hover:bg-slate-50 dark:hover:bg-[#1C222B] cursor-pointer"
       >
         <td className="py-2 px-3 text-slate-400">
-          {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+          {isOpen ? <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />}
         </td>
         <td className="py-2 px-3 font-mono text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
           {packet.timestamp.slice(11, 23)}
@@ -791,9 +790,9 @@ function PacketRow({
                   e.stopPropagation();
                   onCopy();
                 }}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-800 dark:text-cyan-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
               >
-                {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {copied ? <Check className="w-3 h-3" aria-hidden="true" /> : <Copy className="w-3 h-3" aria-hidden="true" />}
                 {copied ? 'Copiato' : 'Copia Hex'}
               </button>
             </div>

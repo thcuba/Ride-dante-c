@@ -99,7 +99,7 @@ export function StandaloneApp() {
             title={dark ? 'Tema chiaro' : 'Tema scuro'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1E2530] whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
           >
-            {dark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            {dark ? <Sun className="w-3.5 h-3.5" aria-hidden="true" /> : <Moon className="w-3.5 h-3.5" aria-hidden="true" />}
             <span>{dark ? 'Chiaro' : 'Scuro'}</span>
           </button>
         </div>
@@ -137,9 +137,9 @@ export function StandaloneApp() {
             type="button"
             onClick={() => setToast(null)}
             aria-label="Chiudi notifica"
-            className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+            className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}
