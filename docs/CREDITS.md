@@ -1,0 +1,41 @@
+# Crediti e riferimenti esterni
+
+Questo progetto e indipendente e non affiliato ad Audinate Pty Ltd. **Dante** e un marchio registrato di Audinate Pty Ltd. Qui sotto sono elencate, in modo trasparente, le fonti esterne che hanno ispirato o aiutato il lavoro, con licenza e tipo di contributo.
+
+## NetAudio - `chris-ritsen/network-audio-controller`
+
+- **Autore:** Chris Ritsen
+- **Repository:** <https://github.com/chris-ritsen/network-audio-controller> (revisione di riferimento: v0.6.6, crate Rust `netaudio-core`)
+- **Licenza:** **Unlicense** (pubblico dominio)
+- **Contributo:** conoscenza del protocollo nativo Audinate e idee di progetto, reimplementate in TypeScript in `src/utils/netaudioProtocol.ts` e integrate nel controller:
+  - fallback al profilo noto piu alto `<=` alla versione annunciata (`Nearest-Known Fallback`) e catalogo dei sei profili ARC (`0x2729`, `0x27FF`, `0x2801`, `0x2809`, `0x280C`, `0x280F`), rispecchiato anche nelle tabelle wire di TypeScript, scheda virtuale e C++;
+  - mappatura firmware -> protocollo a nibble (`(major << 12) | (minor << 8) | patch` con clamp `15.15.255`);
+  - costanti di protocollo: porte UDP native, opcode ARC, setting ID ConMon, bit di flag dei flussi, tipi media, nomi di servizio DNS-SD (`_netaudio-arc._udp.local.`, `_netaudio-chan._udp.local.`, `_netaudio-cmc._udp.local.`, `_netaudio-dbc._udp.local.`, `_dantevideo._udp.local.`), indirizzi multicast (`224.0.0.233` heartbeat, `224.0.0.231` control/monitoring);
+  - pianificazione capability: `arcProtocolCapabilities` (pagine da 32 per i moderni, batch legacy da 16, protocolli di probe/inventario), `transmitFlowInventoryProtocols`, `flowAuthoringCapabilities` (famiglia segmentata `0x2601` vs fissa `0x2201`), `pcmEncodingCapabilities` (bitmap PCM16/24/32), `settingsCapabilities`, `audioCapabilityControl`, `redundancyControl`/`redundancyFromFlags`, `availability`, `validateFlowSlots`, `validateFlowDestination`;
+  - validazione delle buste native di risposta ARC (`inspectNativeArcResponse`: protocollo, lunghezza, transazione, opcode, `Success`/`MorePages`) e ConMon (`inspectNativeConMonEnvelope`: protocollo `0xFFFF`, magic `Audinate`, opcode);
+  - parser dei flussi: pagine TX fisse (`parseTxFlowPage` / `parseTxFlowPageWithCapacity`), stato flussi TX moderni `0x2600` (`parseTransmitterFlowStatusPage`), stato flussi RX moderni `0x3600` con righe audio `0x1422`, estese `0x1626` e video segmentate (`parseModernArcReceiverFlowStatusPage`), pagine RX legacy con record fissi da 48 byte e record variabili corti con identita RTP esterna (`parseReceiverFlowPage`);
+  - helper per heartbeat (`parseHeartbeatRecords`, `parseHeartbeatDeviceExtendedUniqueIdentifier`, `parseHeartbeatIdentity`, protocollo `0xFFFE`, header `0x20` byte, EUI-64) e monitoring (`monitoringPayload`);
+  - macchina a stati di paginazione `FlowInventory` (transmitter legacy/moderno, receiver fisso/segmentato, limiti di pagina, downgrade di protocollo in inventario, rilevamento di loop/duplicati/overflow di identificativi);
+  - spunto per lo scheduler per dispositivo a priorita (`src/server/deviceRequestQueue.ts`), l'hardening del feed `/ws/live` (`src/utils/liveWsFeed.ts`) e la separazione telemetria/eventi.
+
+Il codice Rust di NetAudio **non e stato copiato**: la libreria TypeScript e una reimplementazione indipendente, basata su lettura della sorgente come riferimento di protocollo, compatibile con il modello input/output puro del progetto. Vedi [PROTOCOL_LAYOUTS.md](PROTOCOL_LAYOUTS.md) per i dettagli.
+
+### Idee di NetAudio non ancora portate
+
+Per completezza, questi elementi presenti in `netaudio-core` non sono ancora stati implementati:
+
+- parser della creazione flusso multicast `0x2809` (`parse_multicast_flow_creation_2809`, opcode `0x2601`), irrilevante finche il controller non crea flussi nativi;
+- modulo `findings.rs` (diagnosi aggregate sui problemi di rete);
+- parser di risposte per dispositivo/identita/rete/intervalli porta receiver/clock/ConMon;
+- stato canali trasmittenti/riceventi (`0x2400`, `0x3400`), riconciliazione nomi canali trasmettitore (`0x2438`) e capability dei canali di trasmissione (`0x2032`);
+- integrazione della libreria nel server e nella UI: oggi `netaudioProtocol.ts` e importato solo dai test; non vengono inviati comandi nativi a hardware commerciale e il dialetto di loopback locale tra controller e scheda virtuale non e stato modificato.
+
+## OpenVirtualSoundcard (`docs/PROTOCOL.md`)
+
+- **Repository:** <https://github.com/armio/OpenVirtualSoundcard>
+- **Licenza del repository upstream:** **GPL-3.0-or-later**
+- **Uso nel presente progetto:** **solo riferimento informativo documentale**, nessun codice GPL copiato o derivato. Ha aiutato a confermare convenzioni sugli offset (`p`, `c = p - 10`, `r = p - 24`, puntatori `u16` assoluti), gli identificativi di versione header ARC da 10 byte (`0x2729`, `0x27FF`, `0x2809`) e il mapping informativo delle porte UDP (`8700`, `8702`, `8800`).
+
+## Moduli nativi C++20
+
+Le licenze dei 10 moduli nativi CLI Dante Activator (Linux x86_64) sono in [`cpp/THIRD_PARTY_NOTICES.md`](../cpp/THIRD_PARTY_NOTICES.md). L'elenco dei moduli deriva dalla pagina di licenze open source pubblicata da Audinate per il profilo CLI Dante Activator.
