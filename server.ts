@@ -6,6 +6,7 @@ import { execFile } from 'child_process';
 import dgram from 'dgram';
 import { promisify } from 'util';
 import { fileURLToPath } from 'url';
+import { DeviceRequestQueue, type DeviceRequestPriority } from './src/server/deviceRequestQueue.ts';
 import {
   ALLOWED_ENCODINGS,
   ALLOWED_LATENCIES_MS,
@@ -186,6 +187,8 @@ function makePacketTrace(
   };
 }
 
+const deviceRequestQueue = new DeviceRequestQueue();
+
 function clampPort(raw: unknown, fallback = 4440): number {
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 1024 || n > 65535) return fallback;
@@ -202,7 +205,23 @@ function sendArcExchange(
   ip: string,
   port: number,
   frame: Uint8Array,
-  timeoutMs = 800
+  timeoutMs = 800,
+  priority: DeviceRequestPriority = 'high'
+): Promise<ArcExchangeResult> {
+  return deviceRequestQueue
+    .enqueue(`${ip}:${port}`, () => sendArcExchangeRaw(ip, port, frame, timeoutMs), { priority })
+    .catch((err: unknown) => ({
+      status: 'error' as const,
+      txHex: formatWireHexDump(Buffer.from(frame)),
+      errorMessage: err instanceof Error ? err.message : 'Coda richieste dispositivo piena',
+    }));
+}
+
+function sendArcExchangeRaw(
+  ip: string,
+  port: number,
+  frame: Uint8Array,
+  timeoutMs: number
 ): Promise<ArcExchangeResult> {
   const txBuf = Buffer.from(frame);
   const txHex = formatWireHexDump(txBuf);
@@ -370,7 +389,8 @@ async function interrogateDanteDevice(
   port: number,
   meta?: Partial<DiscoveredMdnsService>,
   discoveredVia: 'avahi' | 'mdns-raw' | 'udp-ip' | 'subnet-arc' = 'udp-ip',
-  conmonPort = 8700
+  conmonPort = 8700,
+  priority: DeviceRequestPriority = 'high'
 ): Promise<{
   ok: boolean;
   status: 'reply' | 'timeout' | 'error';
@@ -386,7 +406,7 @@ async function interrogateDanteDevice(
   // 1) GetDeviceName (0x1002)
   const nameFrame = encodeArcGetDeviceName(seq++);
   packets.push(makePacketTrace('TX', 'ARC', port, target, 'GET_DEVICE_NAME', nameFrame, `GET_DEVICE_NAME → ${target}`));
-  const nameRes = await sendArcExchange(ip, port, nameFrame, 750);
+  const nameRes = await sendArcExchange(ip, port, nameFrame, 750, priority);
   if (nameRes.status !== 'reply' || !nameRes.rxBuf) {
     return {
       ok: false,
@@ -406,7 +426,7 @@ async function interrogateDanteDevice(
   // 2) GetChannelCount (0x1000)
   const countFrame = encodeArcGetChannelCount(seq++);
   packets.push(makePacketTrace('TX', 'ARC', port, target, 'GET_CHANNEL_COUNT', countFrame, `GET_CHANNEL_COUNT → ${target}`));
-  const countRes = await sendArcExchange(ip, port, countFrame, 600);
+  const countRes = await sendArcExchange(ip, port, countFrame, 600, priority);
   let txCount = 0;
   let rxCount = 0;
   if (countRes.status === 'reply' && countRes.rxBuf) {
@@ -433,7 +453,7 @@ async function interrogateDanteDevice(
   const txLimit = Math.min(64, txCount > 0 ? txCount : 16);
   for (let start = 1; start <= txLimit; start += 16) {
     const f = encodeArcGetTxChannels(seq++, start);
-    const res = await sendArcExchange(ip, port, f, 550);
+    const res = await sendArcExchange(ip, port, f, 550, priority);
     if (res.status !== 'reply' || !res.rxBuf) break;
     const batch = decodeArcTxChannelsReply(res.rxBuf);
     if (batch.length === 0) break;
@@ -460,7 +480,7 @@ async function interrogateDanteDevice(
   const rxLimit = Math.min(64, rxCount > 0 ? rxCount : 16);
   for (let start = 1; start <= rxLimit; start += 16) {
     const f = encodeArcGetRxChannels(seq++, start);
-    const res = await sendArcExchange(ip, port, f, 550);
+    const res = await sendArcExchange(ip, port, f, 550, priority);
     if (res.status !== 'reply' || !res.rxBuf) break;
     const batch = decodeArcRxChannelsReply(res.rxBuf);
     if (batch.length === 0) break;
@@ -487,7 +507,7 @@ async function interrogateDanteDevice(
 
   // 5) Best-effort live ConMon telemetry poll (UDP 8700)
   const cmFrame = encodeConMonTelemetryRequest(seq++);
-  const cmRes = await sendArcExchange(ip, conmonPort, cmFrame, 450);
+  const cmRes = await sendArcExchange(ip, conmonPort, cmFrame, 450, priority);
   const telemetry =
     cmRes.status === 'reply' && cmRes.rxBuf ? decodeConMonTelemetryReply(cmRes.rxBuf) : undefined;
   if (telemetry && cmRes.rxBuf) {
@@ -900,7 +920,7 @@ app.post('/api/dante/discover', async (req, res) => {
   const entries = Array.from(candidates.entries()).slice(0, 24);
   for (const [ip, entry] of entries) {
     const port = clampPort(entry.svc.port, 4440);
-    const sync = await interrogateDanteDevice(ip, port, entry.svc, entry.via);
+    const sync = await interrogateDanteDevice(ip, port, entry.svc, entry.via, 8700, 'low');
     packets.push(...sync.packets);
     if (sync.ok && sync.device) {
       devices.push(sync.device);
@@ -1017,7 +1037,7 @@ app.post('/api/dante/subnet-scan', async (req, res) => {
     const arcTargetPort = mdnsEntry ? clampPort(mdnsEntry.svc.port, port) : port;
     const targetLabel = `${ip}:${arcTargetPort}`;
     const frame = encodeArcGetDeviceName(allocSeq());
-    const exchange = await sendArcExchange(ip, arcTargetPort, frame, timeoutMs);
+    const exchange = await sendArcExchange(ip, arcTargetPort, frame, timeoutMs, 'low');
     const nowIso = new Date().toISOString();
 
     if (exchange.status === 'reply' && exchange.rxBuf) {
@@ -1037,8 +1057,8 @@ app.post('/api/dante/subnet-scan', async (req, res) => {
         if (isAck) {
           const secondaryTimeout = Math.min(350, Math.max(180, timeoutMs));
           const [countExchange, conmonExchange] = await Promise.all([
-            sendArcExchange(ip, arcTargetPort, encodeArcGetChannelCount(allocSeq()), secondaryTimeout),
-            sendArcExchange(ip, conmonPort, encodeConMonTelemetryRequest(allocSeq()), 200),
+            sendArcExchange(ip, arcTargetPort, encodeArcGetChannelCount(allocSeq()), secondaryTimeout, 'low'),
+            sendArcExchange(ip, conmonPort, encodeConMonTelemetryRequest(allocSeq()), 200, 'low'),
           ]);
 
           if (countExchange.status === 'reply' && countExchange.rxBuf) {
@@ -1198,7 +1218,7 @@ app.post('/api/dante/telemetry', async (req, res) => {
   const timeoutMs = clampTimeout(req.body?.timeoutMs, 550);
   const seq = Math.floor(Math.random() * 65535);
   const frame = encodeConMonTelemetryRequest(seq);
-  const result = await sendArcExchange(ipRaw, port, frame, timeoutMs);
+  const result = await sendArcExchange(ipRaw, port, frame, timeoutMs, 'low');
 
   if (result.status === 'reply' && result.rxBuf) {
     const telemetry = decodeConMonTelemetryReply(result.rxBuf);

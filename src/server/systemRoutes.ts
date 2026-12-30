@@ -574,19 +574,37 @@ function buildWsFrame(opcode: number, payload: Buffer): Buffer {
   return Buffer.concat([header, payload]);
 }
 
+export const LIVE_WS_PING_INTERVAL_MS = 15_000;
+export const LIVE_WS_CLIENT_TIMEOUT_MS = 45_000;
+
+export function shouldPingLiveClient(
+  now: number,
+  state: { lastActivityAt: number; lastPingAt: number }
+): 'none' | 'ping' | 'drop' {
+  const silentMs = now - state.lastActivityAt;
+  if (silentMs >= LIVE_WS_CLIENT_TIMEOUT_MS) return 'drop';
+  if (silentMs >= LIVE_WS_PING_INTERVAL_MS && now - state.lastPingAt >= LIVE_WS_PING_INTERVAL_MS) {
+    return 'ping';
+  }
+  return 'none';
+}
+
 export function attachLiveWebSocket(
   server: http.Server,
   getExtraSnapshot?: () => Record<string, unknown>
 ): LiveWsHub {
-  const clients = new Set<net.Socket>();
+  const clients = new Map<net.Socket, { lastActivityAt: number; lastPingAt: number }>();
   let seq = 0;
+  let telemetryPollInFlight = false;
+  let lastHeartbeatAt = 0;
 
   const broadcast = (payload: Record<string, unknown>) => {
     if (clients.size === 0) return;
     const frame = buildWsFrame(0x1, Buffer.from(JSON.stringify(payload), 'utf8'));
-    for (const sock of clients) {
+    for (const sock of clients.keys()) {
       if (sock.destroyed || !sock.writable) {
         clients.delete(sock);
+        sock.destroy();
         continue;
       }
       try {
@@ -594,6 +612,33 @@ export function attachLiveWebSocket(
       } catch {
         clients.delete(sock);
         sock.destroy();
+      }
+    }
+  };
+
+  const heartbeat = (now: number) => {
+    if (now - lastHeartbeatAt < 1000) return;
+    lastHeartbeatAt = now;
+    for (const [sock, state] of clients) {
+      if (sock.destroyed || !sock.writable) {
+        clients.delete(sock);
+        sock.destroy();
+        continue;
+      }
+      const action = shouldPingLiveClient(now, state);
+      if (action === 'drop') {
+        clients.delete(sock);
+        sock.destroy();
+        continue;
+      }
+      if (action === 'ping') {
+        state.lastPingAt = now;
+        try {
+          sock.write(buildWsFrame(0x9, Buffer.from([0xd0, 0x17])));
+        } catch {
+          clients.delete(sock);
+          sock.destroy();
+        }
       }
     }
   };
@@ -624,7 +669,9 @@ export function attachLiveWebSocket(
     );
 
     const tcpSocket = socket as net.Socket;
-    clients.add(tcpSocket);
+    const now = Date.now();
+    const state = { lastActivityAt: now, lastPingAt: 0 };
+    clients.set(tcpSocket, state);
 
     // Send immediate welcome snapshot
     const welcome = {
@@ -645,6 +692,7 @@ export function attachLiveWebSocket(
 
     let pending = Buffer.alloc(0);
     tcpSocket.on('data', (chunk: Buffer) => {
+      state.lastActivityAt = Date.now();
       pending = Buffer.concat([pending, chunk]);
       while (pending.length >= 2) {
         const opcode = pending[0] & 0x0f;
@@ -703,35 +751,49 @@ export function attachLiveWebSocket(
   });
 
   const interval = setInterval(() => {
-    if (clients.size === 0) return;
+    heartbeat(Date.now());
+    if (clients.size === 0 || telemetryPollInFlight) return;
+    telemetryPollInFlight = true;
     void (async () => {
-      const bridgeStatus = await sharedBridge.getStatus();
-      broadcast({
-        type: 'telemetry',
-        seq: ++seq,
-        timestamp: new Date().toISOString(),
-        wsClients: clients.size,
-        audioBridge: {
-          active: bridgeStatus.active,
-          backend: bridgeStatus.config.backend,
-          estimatedLatencyMs: bridgeStatus.estimatedLatencyMs,
-          pipewireDaemonActive: bridgeStatus.tools.pipewireDaemonActive,
-          jackDaemonActive: bridgeStatus.tools.jackDaemonActive,
-          liveNodeCount: bridgeStatus.liveNodes.length,
-        },
-        activatorModules: inspectActivatorModules().summary,
-        ...(getExtraSnapshot ? getExtraSnapshot() : {}),
-      });
+      try {
+        const bridgeStatus = await sharedBridge.getStatus();
+        if (clients.size === 0) return;
+        broadcast({
+          type: 'telemetry',
+          seq: ++seq,
+          timestamp: new Date().toISOString(),
+          wsClients: clients.size,
+          audioBridge: {
+            active: bridgeStatus.active,
+            backend: bridgeStatus.config.backend,
+            estimatedLatencyMs: bridgeStatus.estimatedLatencyMs,
+            pipewireDaemonActive: bridgeStatus.tools.pipewireDaemonActive,
+            jackDaemonActive: bridgeStatus.tools.jackDaemonActive,
+            liveNodeCount: bridgeStatus.liveNodes.length,
+          },
+          activatorModules: inspectActivatorModules().summary,
+          ...(getExtraSnapshot ? getExtraSnapshot() : {}),
+        });
+      } catch {
+        // Telemetry failures must not overlap future polls or crash the hub.
+      } finally {
+        telemetryPollInFlight = false;
+      }
     })();
   }, 2000);
   interval.unref?.();
 
   return {
     broadcast,
-    getClientCount: () => clients.size,
+    getClientCount: () => {
+      for (const [sock] of clients) {
+        if (sock.destroyed || !sock.writable) clients.delete(sock);
+      }
+      return clients.size;
+    },
     close: () => {
       clearInterval(interval);
-      for (const s of clients) {
+      for (const s of clients.keys()) {
         try {
           s.write(buildWsFrame(0x8, Buffer.alloc(0)));
         } catch {

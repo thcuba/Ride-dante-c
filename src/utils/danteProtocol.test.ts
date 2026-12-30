@@ -415,13 +415,35 @@ test('ARC and ConMon layout/version table resolves exact profiles and nearest-lo
   assert.ok(def && def.exact && !def.fallback);
   assert.equal(def.profile.id, 'arc-27ff');
 
-  const v2809 = resolveArcLayout(0x2809);
-  assert.ok(v2809 && v2809.exact && !v2809.fallback);
-  assert.equal(v2809.profile.id, 'arc-2809');
+  for (const [version, id] of [
+    [0x2801, 'arc-2801'],
+    [0x2809, 'arc-2809'],
+    [0x280c, 'arc-280c'],
+    [0x280f, 'arc-280f'],
+  ] as const) {
+    const resolved = resolveArcLayout(version);
+    assert.ok(resolved && resolved.exact && !resolved.fallback);
+    assert.equal(resolved.profile.id, id);
+  }
+
+  for (const [version, id] of [
+    [0x2802, 'arc-2801'],
+    [0x2808, 'arc-2801'],
+    [0x280a, 'arc-2809'],
+    [0x280b, 'arc-2809'],
+    [0x280d, 'arc-280c'],
+    [0x280e, 'arc-280c'],
+    [0x2810, 'arc-280f'],
+    [0x28ff, 'arc-280f'],
+  ] as const) {
+    const resolved = resolveArcLayout(version);
+    assert.ok(resolved && !resolved.exact && resolved.fallback);
+    assert.equal(resolved.profile.id, id);
+  }
 
   const fb280e = resolveArcLayout(0x280e);
   assert.ok(fb280e && !fb280e.exact && fb280e.fallback);
-  assert.equal(fb280e.profile.id, 'arc-2809');
+  assert.equal(fb280e.profile.id, 'arc-280c');
 
   const fb2750 = resolveArcLayout(0x2750);
   assert.ok(fb2750 && fb2750.fallback);
@@ -437,7 +459,7 @@ test('ARC and ConMon layout/version table resolves exact profiles and nearest-lo
 
   const fb28ff = resolveArcLayout(0x28ff);
   assert.ok(fb28ff && fb28ff.fallback);
-  assert.equal(fb28ff.profile.id, 'arc-2809');
+  assert.equal(fb28ff.profile.id, 'arc-280f');
 
   assert.equal(resolveArcLayout(0x2700), undefined);
   assert.equal(resolveArcLayout(0x2728), undefined);
@@ -458,7 +480,7 @@ test('ARC and ConMon layout/version table resolves exact profiles and nearest-lo
   const hdr = decodeArcHeader(reply);
   assert.equal(hdr.valid, true);
   assert.equal(hdr.protocolVersion, 0x280e);
-  assert.equal(hdr.layoutId, 'arc-2809');
+  assert.equal(hdr.layoutId, 'arc-280c');
   assert.equal(hdr.layoutFallback, true);
   assert.equal(decodeArcDeviceNameReply(reply), 'Rio3224');
 

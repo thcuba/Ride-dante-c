@@ -128,15 +128,25 @@ void test_wire() {
     auto l_fb_2750 = resolve_arc_layout(0x2750);
     check(l_legacy && l_legacy->exact && !l_legacy->fallback && std::string(l_legacy->profile.id) == "arc-legacy-2729", "ARC exact 0x2729");
     check(l_def && l_def->exact && std::string(l_def->profile.id) == "arc-27ff", "ARC exact 0x27FF");
+    auto l_2801 = resolve_arc_layout(0x2801);
+    auto l_280c = resolve_arc_layout(0x280c);
+    auto l_280f = resolve_arc_layout(0x280f);
+    auto l_fb_2808 = resolve_arc_layout(0x2808);
+    auto l_fb_2810 = resolve_arc_layout(0x2810);
+    check(l_2801 && l_2801->exact && std::string(l_2801->profile.id) == "arc-2801", "ARC exact 0x2801");
+    check(l_280c && l_280c->exact && std::string(l_280c->profile.id) == "arc-280c", "ARC exact 0x280C");
+    check(l_280f && l_280f->exact && std::string(l_280f->profile.id) == "arc-280f", "ARC exact 0x280F");
+    check(l_fb_2808 && l_fb_2808->fallback && std::string(l_fb_2808->profile.id) == "arc-2801", "ARC fallback 0x2808 -> 0x2801");
+    check(l_fb_2810 && l_fb_2810->fallback && std::string(l_fb_2810->profile.id) == "arc-280f", "ARC fallback 0x2810 -> 0x280F");
     check(l_2809 && l_2809->exact && std::string(l_2809->profile.id) == "arc-2809", "ARC exact 0x2809");
-    check(l_fb_280e && !l_fb_280e->exact && l_fb_280e->fallback && std::string(l_fb_280e->profile.id) == "arc-2809", "ARC fallback 0x280E -> 0x2809");
+    check(l_fb_280e && !l_fb_280e->exact && l_fb_280e->fallback && std::string(l_fb_280e->profile.id) == "arc-280c", "ARC fallback 0x280E -> 0x280C");
     check(l_fb_2750 && l_fb_2750->fallback && std::string(l_fb_2750->profile.id) == "arc-legacy-2729", "ARC fallback 0x2750 -> 0x2729");
     auto l_fb_272a = resolve_arc_layout(0x272a);
     auto l_fb_2800 = resolve_arc_layout(0x2800);
     auto l_fb_28ff = resolve_arc_layout(0x28ff);
     check(l_fb_272a && l_fb_272a->fallback && std::string(l_fb_272a->profile.id) == "arc-legacy-2729", "ARC fallback 0x272A -> 0x2729");
     check(l_fb_2800 && l_fb_2800->fallback && std::string(l_fb_2800->profile.id) == "arc-27ff", "ARC fallback 0x2800 -> 0x27FF");
-    check(l_fb_28ff && l_fb_28ff->fallback && std::string(l_fb_28ff->profile.id) == "arc-2809", "ARC fallback 0x28FF -> 0x2809");
+    check(l_fb_28ff && l_fb_28ff->fallback && std::string(l_fb_28ff->profile.id) == "arc-280f", "ARC fallback 0x28FF -> 0x280F");
     check(!resolve_arc_layout(0x2700).has_value(), "ARC reject 0x2700 below minimum 0x2729");
     check(!resolve_arc_layout(0x2728).has_value(), "ARC reject 0x2728 just below 0x2729");
     check(!resolve_arc_layout(0x4e4f).has_value(), "ARC reject non-ARC garbage");
@@ -146,7 +156,7 @@ void test_wire() {
     reply_280e[0] = 0x28;
     reply_280e[1] = 0x0e;
     auto hdr_280e = decode_arc_header(reply_280e);
-    check(hdr_280e.valid && hdr_280e.protocol_version == 0x280e && hdr_280e.layout_id == "arc-2809" && hdr_280e.layout_fallback, "ARC header fallback metadata");
+    check(hdr_280e.valid && hdr_280e.protocol_version == 0x280e && hdr_280e.layout_id == "arc-280c" && hdr_280e.layout_fallback, "ARC header fallback metadata");
     auto counts_280e = decode_arc_channel_count_reply(reply_280e);
     check(counts_280e.has_value() && counts_280e->first == 8 && counts_280e->second == 4, "ARC count decode with 0x280E fallback");
 

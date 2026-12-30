@@ -36,7 +36,7 @@ export const CONMON_TELEMETRY_OPCODE = 0x0010;
  * ARC & ConMon version/layout table with nearest-known-at-or-below fallback.
  * - Fallback strategy inspired by chris-ritsen/network-audio-controller (Unlicense).
  * - Offset conventions (p, c=p-10, r=p-24, absolute u16 pointers) and ARC version IDs
- *   (0x2729, 0x27FF, 0x2809) referenced for interoperability only from
+ *   (0x2729, 0x27FF, 0x2801, 0x2809, 0x280C, 0x280F) referenced for interoperability only from
  *   armio/OpenVirtualSoundcard docs/PROTOCOL.md (GPL-3.0-or-later, no GPL code copied).
  * - See docs/PROTOCOL_LAYOUTS.md for the full reference table and credits.
  */
@@ -90,9 +90,36 @@ export const ARC_LAYOUT_PROFILES: readonly ArcLayoutProfile[] = [
     defaultPort: 4440,
   },
   {
+    version: 0x2801,
+    id: 'arc-2801',
+    label: 'ARC 0x2801 (2.8.1)',
+    headerBytes: 10,
+    contentOffset: 10,
+    statusOffset: 8,
+    defaultPort: 4440,
+  },
+  {
     version: 0x2809,
     id: 'arc-2809',
     label: 'ARC 0x2809 (2.8.x)',
+    headerBytes: 10,
+    contentOffset: 10,
+    statusOffset: 8,
+    defaultPort: 4440,
+  },
+  {
+    version: 0x280c,
+    id: 'arc-280c',
+    label: 'ARC 0x280C (2.8.12)',
+    headerBytes: 10,
+    contentOffset: 10,
+    statusOffset: 8,
+    defaultPort: 4440,
+  },
+  {
+    version: 0x280f,
+    id: 'arc-280f',
+    label: 'ARC 0x280F (2.8.15)',
     headerBytes: 10,
     contentOffset: 10,
     statusOffset: 8,

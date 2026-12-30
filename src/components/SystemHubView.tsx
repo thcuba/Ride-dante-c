@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  appendWsEvent,
+  processLiveWsFrame,
+  type LiveTelemetryStatus,
+  type WsEventEntry,
+} from '../utils/liveWsFeed';
+import {
   Activity,
   AlertTriangle,
   Archive,
@@ -128,12 +134,6 @@ interface UpdateCheckInfo {
   httpBackend?: string | null;
 }
 
-interface WsEventEntry {
-  id: number;
-  timestamp: string;
-  type: string;
-  summary: string;
-}
 
 export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubViewProps) {
   // Audio Bridge state
@@ -158,6 +158,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
   const [wsFrames, setWsFrames] = useState(0);
   const [wsLastAt, setWsLastAt] = useState<string | null>(null);
   const [wsEvents, setWsEvents] = useState<WsEventEntry[]>([]);
+  const [wsTelemetry, setWsTelemetry] = useState<LiveTelemetryStatus | null>(null);
   const wsSeqRef = useRef(0);
 
   // Diagnostics state
@@ -245,29 +246,12 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
         const now = new Date().toLocaleTimeString('it-IT');
         setWsLastAt(now);
         try {
-          const msg = JSON.parse(String(evt.data));
-          const type = String(msg.type || 'telemetry');
-          let summary = `Frame #${msg.seq ?? '?'}`;
-          if (msg.audioBridge) {
-            summary += ` · Bridge ${msg.audioBridge.active ? 'attivo' : 'in attesa'} (${msg.audioBridge.backend})`;
+          const result = processLiveWsFrame(evt.data, now, () => ++wsSeqRef.current);
+          if (result.kind === 'telemetry') {
+            setWsTelemetry(result.telemetry);
+          } else if (result.kind === 'event') {
+            setWsEvents((prev) => appendWsEvent(prev, result.event));
           }
-          if (msg.activatorModules) {
-            const active = (msg.activatorModules.compiledIn ?? 0) + (msg.activatorModules.runtimeSoPresent ?? 0);
-            summary += ` · ${active}/${msg.activatorModules.total ?? 10} moduli attivi`;
-          }
-          if (type === 'diagnostics' && msg.targetIp) {
-            summary = `Diagnostica ${msg.targetIp} · ${msg.summary?.pass ?? 0} OK / ${msg.summary?.warn ?? 0} avvisi`;
-          }
-          if (type === 'audio_bridge') {
-            summary = `Bridge ${msg.backend ?? ''} → ${msg.active ? 'applicato' : 'fermato'}`;
-          }
-          const entry: WsEventEntry = {
-            id: ++wsSeqRef.current,
-            timestamp: now,
-            type,
-            summary,
-          };
-          setWsEvents((prev) => [entry, ...prev].slice(0, 8));
         } catch {
           // ignore malformed frame
         }
@@ -858,10 +842,28 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
           <p className="text-slate-600 dark:text-slate-400">
             Streaming telemetria RFC-6455 in tempo reale dal server locale.
           </p>
+          {wsTelemetry && (
+            <div className="rounded border border-slate-200 dark:border-[#2B3340] px-2.5 py-1.5 text-slate-600 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
+              <span className="text-slate-700 dark:text-slate-300 font-medium">
+                Ultima telemetria #{String(wsTelemetry.sequence)} · {wsTelemetry.timestamp}
+              </span>
+              {wsTelemetry.bridgeActive !== null && (
+                <span>
+                  Bridge {wsTelemetry.bridgeActive ? 'attivo' : 'in attesa'} ({wsTelemetry.bridgeBackend ?? 'n/d'})
+                </span>
+              )}
+              {wsTelemetry.activeModules !== null && (
+                <span>
+                  {wsTelemetry.activeModules}/{wsTelemetry.totalModules ?? 10} moduli attivi
+                </span>
+              )}
+              {wsTelemetry.wsClients !== null && <span>Client WS: {wsTelemetry.wsClients}</span>}
+            </div>
+          )}
           <div className="border-t border-slate-200 dark:border-[#2B3340] divide-y divide-slate-100 dark:divide-[#212834] max-h-52 overflow-y-auto">
             {wsEvents.length === 0 ? (
               <div className="py-4 text-slate-500 dark:text-slate-400">
-                In attesa del primo frame telemetrico…
+                Nessun evento significativo ricevuto. La telemetria periodica aggiorna solo lo stato qui sopra.
               </div>
             ) : (
               wsEvents.map((ev) => (
