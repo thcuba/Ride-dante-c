@@ -642,7 +642,7 @@ class VirtualSoundcardManager {
     return this.runExclusive(async () => {
       const file = this.getPersistedStatePath();
       this.stateLoaded = true;
-      let shouldAutoStart = true;
+      let shouldAutoStart = false;
       if (file && fs.existsSync(file)) {
         try {
           const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<PersistedSoundcardState>;
@@ -683,7 +683,7 @@ class VirtualSoundcardManager {
               });
             }
           }
-          if (parsed.wasRunning === false) shouldAutoStart = false;
+          if (parsed.wasRunning === true) shouldAutoStart = true;
           if (
             typeof parsed.clockPriority1 === 'number' &&
             Number.isInteger(parsed.clockPriority1) &&

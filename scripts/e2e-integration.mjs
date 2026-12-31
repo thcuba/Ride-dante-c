@@ -74,6 +74,23 @@ async function stopProcess(proc) {
   });
 }
 
+async function crashProcess(proc) {
+  if (!proc || proc.child.exitCode !== null || proc.child.killed) return;
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 3000);
+    proc.child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    try {
+      proc.child.kill('SIGKILL');
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
+}
+
 async function waitForJson(url, predicate, timeoutMs = 10_000) {
   const deadline = Date.now() + timeoutMs;
   let lastError = null;
@@ -442,8 +459,8 @@ async function run() {
     assert.equal(restarted.running, true);
     assert.equal(restarted.arcChannels.txLabels[0], 'Main-L');
     assert.equal(restarted.arcChannels.rxLabels[0], 'Mon-L');
-    // Simulate a crash: terminate the standalone server without calling /stop
-    await stopProcess(vscProc);
+    // Simulate a crash: SIGKILL the standalone server so no graceful /stop handler persists wasRunning=false
+    await crashProcess(vscProc);
     vscProc = startProcess('VirtualSoundcard', 'packages/virtual-soundcard/src/standaloneServer.ts', {
       VSOUNDCARD_PORT: String(VSC_PORT),
       PORT: String(VSC_PORT),
