@@ -33,6 +33,11 @@ const DeviceViewModal = lazy(() =>
 const AddDeviceModal = lazy(() =>
   import('./components/AddDeviceModal').then((m) => ({ default: m.AddDeviceModal }))
 );
+const VirtualSoundcardView = lazy(() =>
+  import('../packages/virtual-soundcard/src/VirtualSoundcardView').then((m) => ({
+    default: m.VirtualSoundcardView,
+  }))
+);
 import type {
   AppTab,
   CrosspointSyncState,
@@ -148,6 +153,13 @@ export default function App() {
   const [routeStates, setRouteStates] = useState<Record<string, CrosspointSyncState>>({});
   const seqRef = useRef(1);
   const [toast, setToast] = useState<{ message: string; tone: 'ok' | 'warn' } | null>(null);
+  const [localSoundcard, setLocalSoundcard] = useState<{
+    found: boolean;
+    baseUrl?: string;
+    deviceName?: string;
+    running?: boolean;
+    arcBridgeActive?: boolean;
+  } | null>(null);
 
   const nextSeq = useCallback(() => {
     const val = seqRef.current;
@@ -188,6 +200,8 @@ export default function App() {
       try {
         for (const dev of snapshot.slice(0, 8)) {
           if (!dev.primaryNet.ip) continue;
+          // La Virtual Soundcard locale è gestita via HTTP (stato autorevole, nessun dato sintetico ConMon).
+          if (dev.discoveredVia === 'local-http') continue;
           const res = await fetch('/api/dante/telemetry', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -340,12 +354,30 @@ export default function App() {
             existing.primaryNet.ip === dev.primaryNet.ip || existing.id === dev.id
         );
         if (idx >= 0) {
+          const existing = next[idx];
+          const isLocalSoundcard = dev.discoveredVia === 'local-http';
           next[idx] = {
-            ...next[idx],
+            ...existing,
             ...dev,
-            id: next[idx].id,
-            security: next[idx].security,
-            aes67: { ...next[idx].aes67, ...dev.aes67 },
+            id: existing.id,
+            security: existing.security,
+            aes67: { ...existing.aes67, ...dev.aes67 },
+            clock: isLocalSoundcard
+              ? {
+                  ...dev.clock,
+                  preferredLeader: dev.clock.preferredLeader,
+                  syncToExternal: dev.clock.syncToExternal,
+                  grandmasterChanges: Math.max(
+                    existing.clock.grandmasterChanges,
+                    dev.clock.grandmasterChanges
+                  ),
+                }
+              : {
+                  ...dev.clock,
+                  preferredLeader: existing.clock.preferredLeader,
+                  syncToExternal: existing.clock.syncToExternal,
+                  grandmasterChanges: existing.clock.grandmasterChanges,
+                },
           };
         } else {
           next.push(dev);
@@ -354,6 +386,115 @@ export default function App() {
       return next;
     });
   }, []);
+
+  const localClockPendingRef = useRef(0);
+  const localVsStateRef = useRef<{ found: boolean; running: boolean; arcBridgeActive: boolean }>({
+    found: false,
+    running: false,
+    arcBridgeActive: false,
+  });
+
+  // Rilevamento automatico della AES67 Virtual Soundcard installata su questo PC (sonda HTTP locale del backend).
+  useEffect(() => {
+    let cancelled = false;
+    let inFlight = false;
+
+    const pollLocalSoundcard = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const res = await fetch('/api/dante/local-soundcard', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ timeoutMs: 900 }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled) return;
+        const prev = localVsStateRef.current;
+        if (data.ok && data.device) {
+          if (localClockPendingRef.current === 0) {
+            mergeDiscoveredDevices([data.device as DanteDevice]);
+          }
+          const nextVs = {
+            found: true,
+            running: Boolean(data.running),
+            arcBridgeActive: Boolean(data.arcBridgeActive),
+          };
+          setLocalSoundcard({
+            found: true,
+            baseUrl: typeof data.baseUrl === 'string' ? data.baseUrl : undefined,
+            deviceName: data.device.name,
+            running: nextVs.running,
+            arcBridgeActive: nextVs.arcBridgeActive,
+          });
+          if (!prev.found) {
+            addEvent(
+              data.device.name || 'Virtual Soundcard',
+              'Device',
+              `AES67 Virtual Soundcard locale rilevata (${data.baseUrl || 'HTTP locale'}${data.version ? ` · v${data.version}` : ''}).`,
+              'info'
+            );
+            showToast(`Virtual Soundcard locale rilevata: ${data.device.name}.`);
+          } else if (prev.running !== nextVs.running) {
+            addEvent(
+              data.device.name || 'Virtual Soundcard',
+              'Device',
+              nextVs.running
+                ? 'AES67 Virtual Soundcard locale avviata.'
+                : 'AES67 Virtual Soundcard locale arrestata.',
+              'info'
+            );
+          }
+          if (
+            nextVs.running &&
+            !nextVs.arcBridgeActive &&
+            (!prev.found || prev.arcBridgeActive)
+          ) {
+            addEvent(
+              data.device.name || 'Virtual Soundcard',
+              'Network',
+              'Virtual Soundcard attiva ma bridge ARC/ConMon disattivato: abilita "Compatibilità Dante" nella scheda Opzioni.',
+              'warning'
+            );
+          }
+          localVsStateRef.current = nextVs;
+        } else {
+          if (prev.found) {
+            setLocalSoundcard({ found: false });
+            addEvent(
+              'Virtual Soundcard',
+              'Device',
+              'AES67 Virtual Soundcard locale non più raggiungibile via HTTP.',
+              'warning'
+            );
+            showToast('AES67 Virtual Soundcard locale non raggiungibile.', 'warn');
+          } else {
+            setLocalSoundcard((cur) => (cur === null ? { found: false } : cur));
+          }
+          localVsStateRef.current = { found: false, running: false, arcBridgeActive: false };
+        }
+      } catch {
+        // backend locale non disponibile (anteprima statica)
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void pollLocalSoundcard();
+    const interval = window.setInterval(() => {
+      void pollLocalSoundcard();
+    }, 5000);
+    const onFocus = () => {
+      void pollLocalSoundcard();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [addEvent, mergeDiscoveredDevices, showToast]);
 
   const dispatchArcCommand = useCallback(
     async (
@@ -471,8 +612,19 @@ export default function App() {
       const found: DanteDevice[] = Array.isArray(data.devices) ? data.devices : [];
       if (found.length > 0) {
         mergeDiscoveredDevices(found);
-        addEvent('Dante Control', 'Linux', `Scansione LAN completata: ${found.length} nodi Dante sincronizzati via ARC/mDNS.`);
-        showToast(`Trovati e sincronizzati ${found.length} nodi Dante.`);
+        const localIncluded = found.some((d) => d.discoveredVia === 'local-http');
+        addEvent(
+          'Dante Control',
+          'Linux',
+          localIncluded
+            ? `Scansione LAN completata: ${found.length} nodi sincronizzati via ARC/mDNS, inclusa AES67 Virtual Soundcard locale (HTTP).`
+            : `Scansione LAN completata: ${found.length} nodi Dante sincronizzati via ARC/mDNS.`
+        );
+        showToast(
+          localIncluded
+            ? `Trovati ${found.length} nodi, inclusa Virtual Soundcard locale.`
+            : `Trovati e sincronizzati ${found.length} nodi Dante.`
+        );
       } else {
         const msg =
           Array.isArray(data.notes) && data.notes.length > 0
@@ -865,80 +1017,138 @@ export default function App() {
     showToast(`Scollegati ${count} canali Rx su ${rxDev.name}.`);
   };
 
-  const handleTogglePreferredLeader = (deviceId: string) => {
-    const dev = devices.find((d) => d.id === deviceId);
+  const handleTogglePreferredLeader = async (deviceId: string) => {
+    const dev = devicesRef.current.find((d) => d.id === deviceId);
     if (!dev) return;
     const nextVal = !dev.clock.preferredLeader;
+    const prevVal = dev.clock.preferredLeader;
+    localClockPendingRef.current += 1;
     setDevices((prev) =>
       prev.map((d) =>
-        d.id === deviceId
-          ? {
-              ...d,
-              clock: {
-                ...d.clock,
-                preferredLeader: nextVal,
-                grandmasterChanges: d.clock.grandmasterChanges + 1,
-              },
-            }
-          : d
+        d.id === deviceId ? { ...d, clock: { ...d.clock, preferredLeader: nextVal } } : d
       )
     );
     const seq = nextSeq();
-    void dispatchArcCommand(
-      dev,
-      {
-        type: 'set_clock_config',
-        preferredLeader: nextVal,
-        syncToExternal: dev.clock.syncToExternal,
-        domain: dev.clock.domain,
-        priority1: dev.clock.priority1,
-      },
-      seq,
-      encodeArcSetClockConfig(seq, nextVal, dev.clock.syncToExternal, dev.clock.domain, dev.clock.priority1)
-    );
-    addEvent(
-      dev.name,
-      'Clock',
-      `Preferred Leader ${nextVal ? 'abilitato' : 'disabilitato'} (ricalcolo BMCA eseguito).`
-    );
+    try {
+      const result = await dispatchArcCommand(
+        dev,
+        {
+          type: 'set_clock_config',
+          preferredLeader: nextVal,
+          syncToExternal: dev.clock.syncToExternal,
+          domain: dev.clock.domain,
+          priority1: dev.clock.priority1,
+        },
+        seq,
+        encodeArcSetClockConfig(seq, nextVal, dev.clock.syncToExternal, dev.clock.domain, dev.clock.priority1)
+      );
+      if (result.status === 'ack') {
+        setDevices((prev) =>
+          prev.map((d) =>
+            d.id === deviceId
+              ? {
+                  ...d,
+                  clock: {
+                    ...d.clock,
+                    preferredLeader: nextVal,
+                    grandmasterChanges: d.clock.grandmasterChanges + 1,
+                  },
+                }
+              : d
+          )
+        );
+        addEvent(
+          dev.name,
+          'Clock',
+          `Preferred Leader ${nextVal ? 'abilitato' : 'disabilitato'}: confermato dal dispositivo (ACK). Il clock di rete resta automatico PTPv2 (BMCA).`
+        );
+        showToast(`Preferred Leader ${nextVal ? 'abilitato' : 'disabilitato'} su ${dev.name}.`);
+      } else {
+        setDevices((prev) =>
+          prev.map((d) =>
+            d.id === deviceId && d.clock.preferredLeader === nextVal
+              ? { ...d, clock: { ...d.clock, preferredLeader: prevVal } }
+              : d
+          )
+        );
+        addEvent(
+          dev.name,
+          'Clock',
+          `Preferred Leader non applicato (${result.status.toUpperCase()}): ${result.note}`,
+          'warning'
+        );
+        showToast(`Preferred Leader non applicato: ${result.status.toUpperCase()}`, 'warn');
+      }
+    } finally {
+      localClockPendingRef.current = Math.max(0, localClockPendingRef.current - 1);
+    }
   };
 
-  const handleToggleSyncToExternal = (deviceId: string) => {
-    const dev = devices.find((d) => d.id === deviceId);
+  const handleToggleSyncToExternal = async (deviceId: string) => {
+    const dev = devicesRef.current.find((d) => d.id === deviceId);
     if (!dev) return;
     const nextVal = !dev.clock.syncToExternal;
+    const prevVal = dev.clock.syncToExternal;
+    localClockPendingRef.current += 1;
     setDevices((prev) =>
       prev.map((d) =>
-        d.id === deviceId
-          ? {
-              ...d,
-              clock: {
-                ...d.clock,
-                syncToExternal: nextVal,
-                grandmasterChanges: d.clock.grandmasterChanges + 1,
-              },
-            }
-          : d
+        d.id === deviceId ? { ...d, clock: { ...d.clock, syncToExternal: nextVal } } : d
       )
     );
     const seq = nextSeq();
-    void dispatchArcCommand(
-      dev,
-      {
-        type: 'set_clock_config',
-        preferredLeader: dev.clock.preferredLeader,
-        syncToExternal: nextVal,
-        domain: dev.clock.domain,
-        priority1: dev.clock.priority1,
-      },
-      seq,
-      encodeArcSetClockConfig(seq, dev.clock.preferredLeader, nextVal, dev.clock.domain, dev.clock.priority1)
-    );
-    addEvent(
-      dev.name,
-      'Clock',
-      `Sync to External ${nextVal ? 'abilitato' : 'disabilitato'} (ricalcolo BMCA eseguito).`
-    );
+    try {
+      const result = await dispatchArcCommand(
+        dev,
+        {
+          type: 'set_clock_config',
+          preferredLeader: dev.clock.preferredLeader,
+          syncToExternal: nextVal,
+          domain: dev.clock.domain,
+          priority1: dev.clock.priority1,
+        },
+        seq,
+        encodeArcSetClockConfig(seq, dev.clock.preferredLeader, nextVal, dev.clock.domain, dev.clock.priority1)
+      );
+      if (result.status === 'ack') {
+        setDevices((prev) =>
+          prev.map((d) =>
+            d.id === deviceId
+              ? {
+                  ...d,
+                  clock: {
+                    ...d.clock,
+                    syncToExternal: nextVal,
+                    grandmasterChanges: d.clock.grandmasterChanges + 1,
+                  },
+                }
+              : d
+          )
+        );
+        addEvent(
+          dev.name,
+          'Clock',
+          `Sync to External ${nextVal ? 'abilitato' : 'disabilitato'}: confermato dal dispositivo (ACK). Il clock di rete resta automatico PTPv2 (BMCA); con Sync to External il leader accetta un riferimento esterno.`
+        );
+        showToast(`Sync to External ${nextVal ? 'abilitato' : 'disabilitato'} su ${dev.name}.`);
+      } else {
+        setDevices((prev) =>
+          prev.map((d) =>
+            d.id === deviceId && d.clock.syncToExternal === nextVal
+              ? { ...d, clock: { ...d.clock, syncToExternal: prevVal } }
+              : d
+          )
+        );
+        addEvent(
+          dev.name,
+          'Clock',
+          `Sync to External non applicato (${result.status.toUpperCase()}): ${result.note}`,
+          'warning'
+        );
+        showToast(`Sync to External non applicato: ${result.status.toUpperCase()}`, 'warn');
+      }
+    } finally {
+      localClockPendingRef.current = Math.max(0, localClockPendingRef.current - 1);
+    }
   };
 
   const handleToggleIdentify = (deviceId: string) => {
@@ -1328,6 +1538,34 @@ export default function App() {
             Leader: <span className="font-mono text-slate-800 dark:text-slate-200">{leaderDevice?.name ?? 'Nessuno'}</span>
           </span>
           <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => setActiveTab('vsoundcard')}
+            title="Apri il pannello AES67 Virtual Soundcard (rilevamento automatico via HTTP locale)"
+            className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-[#2B3340] hover:bg-slate-200/60 dark:hover:bg-[#1C222B] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
+          >
+            <span
+              aria-hidden="true"
+              className={`inline-block w-1.5 h-1.5 rounded-full ${
+                localSoundcard?.found && localSoundcard.running
+                  ? 'bg-emerald-500'
+                  : localSoundcard?.found
+                    ? 'bg-amber-500'
+                    : 'bg-slate-400'
+              }`}
+            />
+            Virtual Soundcard:{' '}
+            <span className="font-medium text-slate-800 dark:text-slate-200">
+              {localSoundcard?.found
+                ? localSoundcard.running
+                  ? localSoundcard.arcBridgeActive
+                    ? 'ONLINE'
+                    : 'ATTIVA (bridge ARC off)'
+                  : 'PRONTA'
+                : 'non rilevata'}
+            </span>
+          </button>
+          <span aria-hidden="true">·</span>
           <span className={issueCount > 0 ? 'text-amber-700 dark:text-amber-400 font-medium tabular-nums' : 'tabular-nums'}>
             {issueCount} {issueCount === 1 ? 'avviso' : 'avvisi'}
           </span>
@@ -1480,6 +1718,25 @@ export default function App() {
               onMergeDevices={mergeDiscoveredDevices}
               onSyncDeviceByIp={handleSyncSingleDevice}
               onLogLinuxEvent={(msg, sev = 'info') => addEvent('Linux Host', 'Linux', msg, sev)}
+            />
+          )}
+
+          {activeTab === 'vsoundcard' && (
+            <VirtualSoundcardView
+              apiBaseUrl={localSoundcard?.baseUrl || 'http://127.0.0.1:3001'}
+              hostInfo={{ port: 3001 }}
+              onSyncLocalBridge={(ip, arcPort, conmonPort) => {
+                void handleSyncSingleDevice(ip, arcPort, conmonPort);
+              }}
+              onNotify={(message, severity = 'info') => {
+                addEvent(
+                  'Virtual Soundcard',
+                  'Device',
+                  message,
+                  severity === 'info' ? 'info' : severity
+                );
+                showToast(message, severity === 'info' ? 'ok' : 'warn');
+              }}
             />
           )}
 

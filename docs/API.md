@@ -33,3 +33,9 @@ Il feed `/ws/live` (in `src/server/systemRoutes.ts`, logica in `src/utils/liveWs
 ## API della Virtual Soundcard
 
 L'API HTTP della Virtual Soundcard (`/api/vsoundcard/*`) e servita esclusivamente dal modulo standalone `packages/virtual-soundcard/src/standaloneServer.ts` (porta predefinita `3001`). Vedi [`packages/virtual-soundcard/README.md`](../packages/virtual-soundcard/README.md) e [VIRTUAL_SOUNDCARD.md](VIRTUAL_SOUNDCARD.md).
+
+## Discovery locale della Virtual Soundcard
+
+- `POST /api/dante/local-soundcard`: interroga l'HTTP locale della scheda virtuale (`VSOUNDCARD_URL`, default `http://127.0.0.1:3001`), ne espone stato, `arcBridgeActive`, canali ARC e preferenze clock come dispositivo `local-vsoundcard`.
+- `POST /api/dante/discover`: include il risultato locale (`discoveredVia: "local-http"`) insieme a mDNS/Avahi e ai dispositivi configurati.
+- `POST /api/dante/arc-send` con `type: "set_clock_config"`: `preferredLeader` e `syncToExternal` booleani, `domain` intero 0-127 (default 0), `priority1` intero 0-255 (default 128). Valori non validi o fuori range restituiscono HTTP `400` senza inviare frame.

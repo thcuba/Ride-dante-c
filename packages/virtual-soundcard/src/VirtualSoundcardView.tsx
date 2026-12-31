@@ -30,7 +30,6 @@ import {
   type Aes67SampleRate,
   type Aes67SignalSource,
   type AsioBufferSize,
-  type AsioClockSource,
   type AsioConfig,
   type AsioHostBridgeMode,
   type AsioSampleFormat,
@@ -63,6 +62,33 @@ interface VirtualSoundcardStatusPayload {
   discoveredStreams: DiscoveredAes67Stream[];
   warnings: string[];
   linuxTools: LinuxAudioToolsStatus;
+  clockState?: {
+    mode: 'automatic_ptp_network';
+    ptpDomain: number;
+    preferredLeader: boolean;
+    syncToExternal: boolean;
+    priority1: number;
+    ptpStackAvailable: boolean;
+    ptpLocked: boolean;
+    grandmasterId: string | null;
+    offsetUs: number | null;
+    note: string;
+  };
+  asioDiagnostics?: {
+    bridgeMode: string;
+    driverName: string;
+    driverInstalled: boolean;
+    detectedDrivers: string[];
+    audioBridgeImplemented: boolean;
+    note: string;
+  };
+  persistedStatePath?: string | null;
+  arcChannels?: {
+    deviceName: string;
+    txLabels: string[];
+    rxLabels: string[];
+    subscriptions: Array<{ rxId: number; txChannelLabel: string; txDeviceName: string }>;
+  };
 }
 
 interface VirtualSoundcardViewProps {
@@ -129,11 +155,11 @@ function sourceLabel(src: Aes67SignalSource): string {
 function bridgeModeLabel(mode: AsioHostBridgeMode): string {
   switch (mode) {
     case 'flexasio_wasapi':
-      return 'ASIO (FlexASIO · Windows)';
+      return 'ASIO via FlexASIO (Windows)';
     case 'native_dante_vs':
-      return 'Driver ASIO nativo / DVS';
+      return 'Driver ASIO nativo / DVS (non incluso)';
     default:
-      return 'WineASIO + PipeWire (Linux)';
+      return 'WineASIO + PipeWire (solo Linux)';
   }
 }
 
@@ -261,7 +287,14 @@ export function VirtualSoundcardView({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [driverDraft, setDriverDraft] = useState('');
   const initializedRef = useRef(false);
+  const isWindowsHost = useMemo(
+    () =>
+      typeof navigator !== 'undefined' &&
+      /Win/i.test(navigator.platform || navigator.userAgent || ''),
+    []
+  );
 
   // Add Tx stream draft
   const [txDraftName, setTxDraftName] = useState('Uscita-2');
@@ -338,6 +371,10 @@ export function VirtualSoundcardView({
     () => config.asio ?? createDefaultAsioConfig(config.rxChannels, config.txChannels),
     [config.asio, config.rxChannels, config.txChannels]
   );
+
+  useEffect(() => {
+    setDriverDraft(asioConfig.driverName);
+  }, [asioConfig.driverName]);
   const asioLatency = useMemo(
     () => calculateAsioLatency(config.sampleRate, asioConfig.bufferSizeSamples, config.packetTimeMs),
     [config.sampleRate, asioConfig.bufferSizeSamples, config.packetTimeMs]
@@ -440,13 +477,19 @@ export function VirtualSoundcardView({
         });
         const data = await res.json();
         if (!res.ok) {
-          setErrorMsg(data?.error || 'Configurazione non valida.');
+          const msg = data?.error || 'Configurazione non valida.';
+          setErrorMsg(msg);
+          setConfig(status?.config ?? config);
+          onNotify(msg, 'error');
           return;
         }
         setErrorMsg(null);
         setStatus(data);
+        setConfig(data.config);
       } catch {
-        setErrorMsg('Impossibile salvare la configurazione: server non raggiungibile.');
+        const msg = 'Impossibile salvare la configurazione: server non raggiungibile.';
+        setErrorMsg(msg);
+        onNotify(msg, 'error');
       }
     }
   };
@@ -457,6 +500,14 @@ export function VirtualSoundcardView({
       asio: { ...asioConfig, ...patch },
     });
   };
+
+  const detectedAsioDrivers = useMemo(() => {
+    const list = [
+      ...(status?.asioDiagnostics?.detectedDrivers ?? []),
+      ...(status?.linuxTools?.windowsAsioDrivers ?? []),
+    ].filter((v, i, arr) => typeof v === 'string' && v.trim() && arr.indexOf(v) === i);
+    return list;
+  }, [status]);
 
   const handleSapAnnounce = async () => {
     try {
@@ -576,61 +627,70 @@ export function VirtualSoundcardView({
   const exportBlocks = useMemo(
     () => [
       {
-        key: 'pipewire',
-        title: 'PipeWire AES67 (Linux)',
-        filename: '50-aes67-vsoundcard.conf',
-        content: pipewireConf,
-        mime: 'text/plain',
-      },
-      {
-        key: 'daemon',
-        title: 'aes67-linux-daemon (RAVENNA/ALSA)',
-        filename: 'aes67-daemon.json',
-        content: daemonJson,
-        mime: 'application/json',
-      },
-      {
-        key: 'ptp4l',
-        title: 'Clock PTPv2 (ptp4l)',
-        filename: 'aes67-ptp4l.cfg',
-        content: ptpCommands,
-        mime: 'text/plain',
-      },
-      {
-        key: 'wineasio',
-        title: 'Script WineASIO + PipeWire (Linux)',
-        filename: 'setup-wineasio.sh',
-        content: wineAsioScript,
-        mime: 'text/x-shellscript',
-      },
-      {
         key: 'flexasio',
-        title: 'Profilo FlexASIO (Windows)',
+        title: 'FlexASIO.toml (Windows — profilo driver ASIO della DAW)',
         filename: 'FlexASIO.toml',
         content: flexAsioToml,
         mime: 'text/plain',
       },
       {
         key: 'asio-json',
-        title: 'Profilo Bridge ASIO ↔ AES67',
+        title: 'Profilo Bridge ASIO ↔ AES67 (descrittivo, clock automatico)',
         filename: 'asio-aes67-profile.json',
         content: asioProfileJson,
         mime: 'application/json',
       },
       {
         key: 'standalone',
-        title: 'Comandi avvio manuale',
-        filename: 'start-vsoundcard.sh',
+        title: 'Comandi avvio manuale (Windows PowerShell)',
+        filename: 'start-vsoundcard.ps1',
         content:
-          'cd packages/virtual-soundcard\nnpm install\nnpm run build\nnpm run start\n\n# Porta/host personalizzati:\nVSOUNDCARD_PORT=3001 VSOUNDCARD_HOST=127.0.0.1 npm run start\n',
+          '# Avvio manuale dalla sorgente (Windows PowerShell)\ncd packages\\virtual-soundcard\nnpm install\nnpm run build\nnpm run start\n\n# Porta/host personalizzati:\n$env:VSOUNDCARD_PORT = "3001"; $env:VSOUNDCARD_HOST = "127.0.0.1"; npm run start\n\n# Avvio installazione Windows (launcher ufficiale):\n# powershell -ExecutionPolicy Bypass -File "C:\\Program Files\\AES67 Virtual Soundcard\\deploy\\windows\\launcher.ps1" -Port 3001\n',
         mime: 'text/plain',
+      },
+      {
+        key: 'ptp4l',
+        title: 'Clock PTPv2 Linux (ptp4l — solo per host Linux/Ravenna)',
+        filename: 'aes67-ptp4l.cfg',
+        content: ptpCommands,
+        mime: 'text/plain',
+      },
+      {
+        key: 'pipewire',
+        title: 'PipeWire AES67 (solo Linux)',
+        filename: '50-aes67-vsoundcard.conf',
+        content: pipewireConf,
+        mime: 'text/plain',
+      },
+      {
+        key: 'daemon',
+        title: 'aes67-linux-daemon RAVENNA/ALSA (solo Linux)',
+        filename: 'aes67-daemon.json',
+        content: daemonJson,
+        mime: 'application/json',
+      },
+      {
+        key: 'wineasio',
+        title: 'Script WineASIO + PipeWire (solo Linux)',
+        filename: 'setup-wineasio.sh',
+        content: wineAsioScript,
+        mime: 'text/x-shellscript',
       },
     ],
     [asioProfileJson, daemonJson, flexAsioToml, pipewireConf, ptpCommands, wineAsioScript]
   );
 
-  const detectedSummary = useMemo(
-    () => [
+  const detectedSummary = useMemo(() => {
+    if (isWindowsHost) {
+      return [
+        {
+          label: 'Driver ASIO Windows',
+          ok: (status?.asioDiagnostics?.detectedDrivers?.length ?? detectedAsioDrivers.length) > 0,
+        },
+        { label: 'FlexASIO', ok: Boolean(status?.asioDiagnostics?.driverInstalled) },
+      ];
+    }
+    return [
       { label: 'PipeWire', ok: Boolean(tools?.pipewire) },
       { label: 'JACK', ok: Boolean(tools?.jackd || tools?.pwJack) },
       { label: 'ALSA', ok: Boolean(tools?.aplay || tools?.arecord) },
@@ -638,9 +698,8 @@ export function VirtualSoundcardView({
       { label: 'WineASIO', ok: Boolean(tools?.wineasioInstalled) },
       { label: 'snd_aloop', ok: Boolean(tools?.sndAloopLoaded) },
       { label: 'ravenna_lkm', ok: Boolean(tools?.ravennaLkmLoaded) },
-    ],
-    [tools]
-  );
+    ];
+  }, [isWindowsHost, status, detectedAsioDrivers, tools]);
 
   const discoveredCount = status?.discoveredStreams.length ?? 0;
 
@@ -1406,7 +1465,7 @@ export function VirtualSoundcardView({
                       className="accent-cyan-700 w-4 h-4 disabled:opacity-60 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
                     />
                     <span>
-                      Compatibilità Dante Control Linux (UDP :{config.danteArcPort} / :{config.danteConmonPort})
+                      Bridge ARC/ConMon per Dante Control (UDP :{config.danteArcPort} / :{config.danteConmonPort})
                     </span>
                   </label>
                   {status?.arcBridgeActive && onSyncLocalBridge && (
@@ -1478,17 +1537,110 @@ export function VirtualSoundcardView({
                     <option value="ASIOSTFloat32LSB">32-bit Float</option>
                   </StyledSelect>
                 </SettingRow>
-                <SettingRow label="Sorgente clock">
-                  <StyledSelect
-                    disabled={running}
-                    ariaLabel="Sorgente clock"
-                    value={asioConfig.clockSource}
-                    onChange={(val) => updateAsio({ clockSource: val as AsioClockSource })}
-                  >
-                    <option value="ptp_aes67">PTPv2 / AES67</option>
-                    <option value="internal_asio">Interno ASIO</option>
-                  </StyledSelect>
+                <SettingRow
+                  label="Clock di rete"
+                  hint="Sempre automatico: nessuna sorgente manuale"
+                >
+                  <div className="text-[13px] text-slate-800 dark:text-slate-100">
+                    Automatico — PTPv2 (BMCA)
+                    <div className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                      Dominio {asioConfig.preferredLeader !== undefined ? config.ptpDomain : config.ptpDomain} · Leader eletto dalla rete
+                    </div>
+                  </div>
                 </SettingRow>
+                <SettingRow
+                  label="Preferred Leader"
+                  hint="Propone questa scheda come Clock Leader (BMCA)"
+                >
+                  <label className="inline-flex items-center gap-2 text-[13px] text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      name="asio-preferred-leader"
+                      aria-label="Preferred Leader"
+                      checked={Boolean(asioConfig.preferredLeader)}
+                      onChange={(e) => updateAsio({ preferredLeader: e.target.checked })}
+                      className="accent-cyan-700 w-4 h-4 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
+                    />
+                    <span>Preferred Leader</span>
+                  </label>
+                </SettingRow>
+                <SettingRow
+                  label="Enable Sync to External"
+                  hint="Il leader accetta un riferimento di clock esterno"
+                >
+                  <label className="inline-flex items-center gap-2 text-[13px] text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      name="asio-sync-to-external"
+                      aria-label="Enable Sync to External"
+                      checked={Boolean(asioConfig.syncToExternal)}
+                      onChange={(e) => updateAsio({ syncToExternal: e.target.checked })}
+                      className="accent-cyan-700 w-4 h-4 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
+                    />
+                    <span>Enable Sync to External</span>
+                  </label>
+                </SettingRow>
+                <SettingRow
+                  label="Driver ASIO (DAW)"
+                  hint={
+                    detectedAsioDrivers.length > 0
+                      ? 'Seleziona un driver ASIO realmente installato'
+                      : 'Nessun driver ASIO rilevato nel registro di Windows'
+                  }
+                >
+                  <div className="space-y-1.5">
+                    <input
+                      type="text"
+                      list="asio-detected-drivers"
+                      aria-label="Nome driver ASIO"
+                      value={driverDraft}
+                      onChange={(e) => setDriverDraft(e.target.value)}
+                      onBlur={() => {
+                        const v = driverDraft.trim();
+                        if (v && v !== asioConfig.driverName) updateAsio({ driverName: v });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                      }}
+                      placeholder="FlexASIO"
+                      className="w-full h-9 px-3 text-[13px] bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/50 dark:focus-visible:ring-cyan-400/50"
+                    />
+                    <datalist id="asio-detected-drivers">
+                      {detectedAsioDrivers.map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                    {detectedAsioDrivers.length > 0 && (
+                      <div className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                        Rilevati: <span className="font-mono">{detectedAsioDrivers.join(', ')}</span>
+                      </div>
+                    )}
+                  </div>
+                </SettingRow>
+              </div>
+              <div className="mx-5 sm:mx-6 mb-5 mt-1 rounded-md border border-slate-200 dark:border-[#2B3340] bg-slate-50/70 dark:bg-[#0D1117] px-4 py-3 text-[12px] text-slate-600 dark:text-slate-400 space-y-1.5">
+                <div>
+                  <span className="font-medium text-slate-800 dark:text-slate-200">Stato clock:</span>{' '}
+                  {status?.clockState
+                    ? `${status.clockState.mode === 'automatic_ptp_network' ? 'automatico PTP di rete (BMCA)' : status.clockState.mode} · dominio ${status.clockState.ptpDomain} · Preferred Leader ${status.clockState.preferredLeader ? 'ON' : 'OFF'} · Sync to External ${status.clockState.syncToExternal ? 'ON' : 'OFF'} · stack PTP ${status.clockState.ptpStackAvailable ? 'disponibile' : 'assente'} · lock ${status.clockState.ptpLocked ? 'agganciato' : 'non agganciato'}`
+                    : 'in attesa di sincronizzazione con il server locale…'}
+                </div>
+                {status?.clockState?.note && <div>{status.clockState.note}</div>}
+                <div>
+                  <span className="font-medium text-slate-800 dark:text-slate-200">Driver ASIO:</span>{' '}
+                  {status?.asioDiagnostics
+                    ? `${status.asioDiagnostics.driverName || 'N/D'} — ${status.asioDiagnostics.driverInstalled ? 'installato' : 'non rilevato nel registro ASIO di Windows'}`
+                    : 'in attesa di sincronizzazione…'}
+                </div>
+                {status?.asioDiagnostics && !status.asioDiagnostics.driverInstalled && (
+                  <div className="text-amber-800 dark:text-amber-300">
+                    Il driver selezionato non risulta installato: la DAW non lo vedrà finché non installi FlexASIO (o un driver ASIO disponibile) e allinei il nome.
+                  </div>
+                )}
+                <div className="text-amber-800 dark:text-amber-300">
+                  {status?.asioDiagnostics?.note ||
+                    'Il bridge audio RTP ↔ ASIO non è ancora implementato: i flussi Tx trasmettono segnali di test generati e la DAW non scambia ancora audio reale tramite FlexASIO.'}
+                </div>
               </div>
             </div>
 
@@ -1499,7 +1651,7 @@ export function VirtualSoundcardView({
                   File di configurazione pronti
                 </h2>
                 <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                  Esporta il profilo per PipeWire, Linux Daemon o FlexASIO.
+                  Esporta il profilo descrittivo per Windows (FlexASIO) o Linux (PipeWire/JACK); non installa driver.
                 </p>
               </div>
               <div className="divide-y divide-slate-100 dark:divide-[#212834]">
@@ -1612,7 +1764,16 @@ export function VirtualSoundcardView({
             </div>
 
             <div className="border-t border-slate-100 dark:border-[#212834] pt-5 text-[12.5px] text-slate-500 dark:text-slate-400 space-y-1 tabular-nums">
-              <p>Protocolli: AES67 (RTP L16/L24, SAP/SDP UDP 9875) · Dante ARC/ConMon opzionale</p>
+              <p>
+                Protocolli: AES67 (RTP L16/L24, SAP/SDP UDP 9875) · Bridge Dante ARC (UDP{' '}
+                {config.danteArcPort}) / ConMon (UDP {config.danteConmonPort}) — necessario per il
+                rilevamento dal controller
+              </p>
+              {status?.persistedStatePath && (
+                <p>
+                  Stato persistito: <span className="font-mono">{status.persistedStatePath}</span>
+                </p>
+              )}
               {hostInfo?.port && <p>Console locale: porta TCP {hostInfo.port}</p>}
             </div>
           </div>

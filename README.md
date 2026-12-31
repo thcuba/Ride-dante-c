@@ -52,3 +52,7 @@ Le idee di protocollo derivate da [NetAudio / `chris-ritsen/network-audio-contro
 > *Dante e un marchio registrato di Audinate Pty Ltd. Questo progetto e indipendente e non affiliato ad Audinate.*
 
 Pull requests are welcome. One fix or one feature per PR.
+
+## Windows e scheda virtuale AES67
+
+Su Windows 10/11 controller e scheda virtuale AES67 funzionano side-by-side: il controller trova la scheda tramite HTTP locale (`127.0.0.1:3001`) e bridge ARC/ConMon UDP reale. Il clock e' automatico PTP di rete con preferenze *Preferred Leader* / *Sync to External*. Il driver ASIO (consigliato FlexASIO) va installato separatamente: questa build non include una DLL ASIO nativa e l'audio RTP della scheda e' generato internamente. Dettagli in [docs/VIRTUAL_SOUNDCARD.md](docs/VIRTUAL_SOUNDCARD.md).

@@ -41,8 +41,8 @@ export function ClockStatusView({
             Protocollo: IEEE 1588 PTPv2 (BMCA automatico)
           </span>
         </div>
-        <span className="text-[12px] text-slate-500 dark:text-slate-400">
-          Modifica Preferred Leader o Sync to External per ricalcolare l’elezione in tempo reale
+        <span className="text-[12px] text-slate-500 dark:text-slate-400 text-right">
+          Clock di rete automatico (PTPv2 BMCA). Preferred Leader e Sync to External sono preferenze inviate al dispositivo e confermate via ARC.
         </span>
       </div>
 
@@ -161,7 +161,7 @@ export function ClockStatusView({
         </table>
         {devices.length === 0 && (
           <div className="p-10 text-center text-[13px] text-slate-500 dark:text-slate-400">
-            Nessun dispositivo Dante presente. Esegui una scansione mDNS / ARC da Linux Host oppure aggiungi un nodo manuale.
+            Nessun dispositivo presente. La AES67 Virtual Soundcard installata su questo PC viene rilevata automaticamente; per altri nodi esegui una scansione LAN da Host / Rete oppure aggiungi un nodo manuale.
           </div>
         )}
       </div>

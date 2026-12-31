@@ -43,7 +43,12 @@ export interface AsioConfig {
   bufferSizeSamples: AsioBufferSize;
   sampleFormat: AsioSampleFormat;
   bridgeMode: AsioHostBridgeMode;
+  /** Campo legacy: il clock di rete e' sempre automatico (PTP BMCA), nessuna scelta manuale. */
   clockSource: AsioClockSource;
+  /** Dante-style: propone questo dispositivo come Clock Leader (BMCA lo eleggera' solo se qualificato). */
+  preferredLeader: boolean;
+  /** Dante-style: abilita la sincronizzazione verso una sorgente di clock esterna (word clock / AES3 / S/PDIF). */
+  syncToExternal: boolean;
   inputChannels: number;
   outputChannels: number;
 }
@@ -866,7 +871,7 @@ export function createDefaultVirtualSoundcardConfig(
     txChannels: 8,
     rxChannels: 8,
     sapAnnounceIntervalSec: 5,
-    danteArcBridge: false,
+    danteArcBridge: true,
     danteArcPort: 4440,
     danteConmonPort: 8700,
     txStreams: [
@@ -893,14 +898,32 @@ export function createDefaultVirtualSoundcardConfig(
 export function createDefaultAsioConfig(inputChannels = 8, outputChannels = 8): AsioConfig {
   return {
     enabled: true,
-    driverName: 'DanteVSC-ASIO',
+    driverName: 'FlexASIO',
     bufferSizeSamples: 128,
     sampleFormat: 'ASIOSTInt24LSB',
-    bridgeMode: 'wineasio_pipewire',
+    // Windows-first: FlexASIO e' un driver ASIO reale per Windows su WASAPI.
+    bridgeMode: 'flexasio_wasapi',
     clockSource: 'ptp_aes67',
+    preferredLeader: false,
+    syncToExternal: false,
     inputChannels: Math.max(2, Math.min(32, Math.round(inputChannels))),
     outputChannels: Math.max(2, Math.min(32, Math.round(outputChannels))),
   };
+}
+
+/**
+ * Sanifica il nome dell'interfaccia di rete su qualunque piattaforma.
+ * I nomi Windows contengono spazi, parentesi e caratteri accentati
+ * (es. "Connessione alla rete locale (LAN)"), quindi non si applica il
+ * vincolo ASCII stretto di sanitizeLinuxIface.
+ */
+export function sanitizeInterfaceName(raw: unknown, fallback = 'lo'): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 64) return fallback;
+  if (/[\x00-\x1F\x7F;|&$`"'<>\\\/]/.test(trimmed)) return fallback;
+  if (trimmed === '.' || trimmed === '..') return fallback;
+  return trimmed;
 }
 
 export function isValidAsioDriverName(name: string): boolean {
@@ -973,29 +996,43 @@ echo "Collega le porte WineASIO ai nodi aes67_vsoundcard_in / aes67_vsoundcard_o
 }
 
 /**
- * Generates a valid FlexASIO.toml profile for Windows hosts bridging WASAPI Exclusive
- * to the AES67 / Virtual Soundcard audio endpoints at the configured buffer size.
+ * Genera un profilo FlexASIO.toml per Windows.
+ * FlexASIO e' un driver ASIO di terze parti (https://github.com/dechamps/FlexASIO) che
+ * espone gli endpoint WASAPI di Windows come driver ASIO. Questo file configura il
+ * buffer e il numero di canali del driver; NON crea da solo un ponte verso il motore
+ * RTP AES67 di questa applicazione: il device WASAPI predefinito viene usato se non
+ * specificato altrimenti.
  */
 export function generateFlexAsioTomlConfig(config: VirtualSoundcardConfig): string {
   const asio = resolveAsio(config);
   const safeNode = isValidDanteLabel(config.deviceName) ? config.deviceName.trim() : 'Linux-AES67-VSC';
-  const safeDriver = isValidAsioDriverName(asio.driverName) ? asio.driverName.trim() : 'DanteVSC-ASIO';
+  const safeDriver = isValidAsioDriverName(asio.driverName) ? asio.driverName.trim() : 'FlexASIO';
   const suggestedLatency = (asio.bufferSizeSamples / config.sampleRate).toFixed(6);
+  const clockLine = asio.syncToExternal
+    ? 'Sync to External: abilitato (sorgente clock esterna; il Clock Leader di rete resta automatico via PTP)'
+    : 'Clock: automatico di rete (PTP IEEE 1588, elezione BMCA) - nessuna selezione manuale';
 
-  return `# %USERPROFILE%\\FlexASIO.toml
-# Generato da Dante Control Linux — Profilo ASIO per "${safeNode}" (${safeDriver})
-# Richiede FlexASIO (https://github.com/dechamps/FlexASIO) su Windows
+  return `# %USERPROFILE%\\FlexASIO.toml  (oppure accanto all'eseguibile della DAW)
+# Generato da Dante Control Linux - Profilo ASIO per "${safeNode}" (${safeDriver})
+# Richiede FlexASIO installato (https://github.com/dechamps/FlexASIO): senza FlexASIO
+# il nome driver "${safeDriver}" non esiste nel registro ASIO di Windows.
+# Nota: questo profilo usa l'endpoint WASAPI predefinito (device non specificato).
+# ${clockLine}
+# Preferred Leader: ${asio.preferredLeader ? 'si' : 'no'}
 
 backend = "Windows WASAPI"
 bufferSizeSamples = ${asio.bufferSizeSamples}
+sampleRate = ${config.sampleRate}
 
 [input]
+device = ""
 channels = ${asio.inputChannels}
 suggestedLatencySeconds = ${suggestedLatency}
 wasapiExclusiveMode = true
 wasapiAutoConvert = false
 
 [output]
+device = ""
 channels = ${asio.outputChannels}
 suggestedLatencySeconds = ${suggestedLatency}
 wasapiExclusiveMode = true
@@ -1019,6 +1056,9 @@ export function generateAsioBridgeProfileJson(config: VirtualSoundcardConfig): s
       bufferSizeSamples: asio.bufferSizeSamples,
       sampleFormat: asio.sampleFormat,
       clockSource: asio.clockSource,
+      clockMode: 'automatic_ptp_network',
+      preferredLeader: asio.preferredLeader,
+      syncToExternal: asio.syncToExternal,
       inputChannels: asio.inputChannels,
       outputChannels: asio.outputChannels,
       latencyEstimateMs: latency,
@@ -1030,6 +1070,7 @@ export function generateAsioBridgeProfileJson(config: VirtualSoundcardConfig): s
       encoding: config.encoding,
       packetTimeMs: config.packetTimeMs,
       ptpDomain: config.ptpDomain,
+      clockElection: 'automatic_bmca',
       sapMulticast: `${AES67_SAP_MULTICAST_ADDR}:${AES67_SAP_PORT}`,
       txStreams: config.txStreams.map((s) => ({
         name: s.name,

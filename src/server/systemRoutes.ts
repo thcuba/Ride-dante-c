@@ -35,6 +35,23 @@ import { commandExistsOnPlatform, isWindowsPlatform } from './platform.ts';
 const execFileAsync = promisify(execFile);
 
 const WS_MAGIC_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
+/** Elenca i driver ASIO realmente registrati in HKLM\SOFTWARE\ASIO (solo Windows). */
+async function detectWindowsAsioDrivers(): Promise<string[]> {
+  if (!isWindowsPlatform()) return [];
+  try {
+    const { stdout } = await execFileAsync('reg', ['query', 'HKLM\\SOFTWARE\\ASIO'], { timeout: 1500 });
+    const prefix = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\ASIO\\';
+    return stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.toUpperCase().startsWith(prefix.toUpperCase()))
+      .map((line) => line.slice(prefix.length).trim())
+      .filter((name) => name.length > 0 && name.length <= 80);
+  } catch {
+    return [];
+  }
+}
 const AUDINATE_LICENSES_URL =
   'https://www.audinate.com/legal/software-licensing/cli-dante-activator-linux-x86_64-open-source-licenses/';
 
@@ -354,17 +371,22 @@ function generateJackScript(cfg: AudioBridgeConfig): string {
 }
 
 function generateWindowsProfile(cfg: AudioBridgeConfig): string {
+  // Profilo descrittivo: NON viene installato un driver ASIO (nessuna DLL nativa compilata).
+  // Il driver deve essere installato dall'utente (es. FlexASIO); questo file documenta i parametri
+  // da usare nel pannello di configurazione del driver e NON viene letto automaticamente da FlexASIO.
   const safeName = sanitizeNodeName(cfg.nodeName);
   return [
-    '# Profilo Windows x86_64 (WASAPI Exclusive / FlexASIO / Dante VSC)',
+    '# Profilo descrittivo AES67 Virtual Soundcard per driver ASIO su Windows (non installa alcun driver)',
+    `# Nome nodo/scheda: ${safeName}`,
+    '# Driver consigliato: FlexASIO (https://github.com/dechamps/FlexASIO) - va installato separatamente.',
     'backend = "Windows WASAPI"',
-    `driverName = "${safeName}-ASIO"`,
     `sampleRate = ${cfg.sampleRate}`,
     `bufferSizeSamples = ${cfg.quantumSamples}`,
     `inputChannels = ${cfg.rxChannels}`,
     `outputChannels = ${cfg.txChannels}`,
     `txMulticast = "${cfg.txMulticastIp}:${cfg.txPort}"`,
     `rxMulticast = "${cfg.rxMulticastIp}:${cfg.rxPort}"`,
+    '# Nota: questa build del bridge audio su Windows non instrada ancora l\'audio reale del driver ASIO verso lo stream RTP.',
     '',
   ].join('\n');
 }
@@ -372,7 +394,7 @@ function generateWindowsProfile(cfg: AudioBridgeConfig): string {
 function resolveBridgeConfigPath(backend: BridgeBackend): string {
   if (backend === 'windows_asio_wasapi' || isWindowsPlatform()) {
     const base = process.env.LOCALAPPDATA || process.cwd();
-    return path.join(base, 'DanteControlLinux', 'flexasio-aes67.toml');
+    return path.join(base, 'DanteControlLinux', 'flexasio-aes67-profile.toml');
   }
   const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir() || '/tmp', '.config');
   if (backend === 'jack') {
@@ -468,6 +490,7 @@ class AudioBridgeState {
           pipewireDaemonActive: false,
           jackDaemonActive: false,
           windowsHost: true,
+          detectedWindowsAsioDrivers: await detectWindowsAsioDrivers(),
         },
         liveNodes: [] as Array<{ id: string; name: string; mediaClass: string }>,
       };
@@ -528,6 +551,7 @@ class AudioBridgeState {
         pipewireDaemonActive,
         jackDaemonActive,
         windowsHost: false,
+        detectedWindowsAsioDrivers: [] as string[],
       },
       liveNodes,
     };
@@ -930,19 +954,20 @@ export function createSystemRouter(deps: SystemRouterDeps, getWsHub?: () => Live
     try {
       fs.mkdirSync(path.dirname(targetPath), { recursive: true });
       fs.writeFileSync(targetPath, content, 'utf8');
-      sharedBridge.active = true;
+      // Only a file was written: the bridge is not actually running unless a real audio backend is active.
+      sharedBridge.active = false;
       sharedBridge.message =
         sharedBridge.config.backend === 'pipewire'
           ? tools.pipewireDaemonActive
-            ? 'Configurazione PipeWire AES67 scritta. Riavvia con: systemctl --user restart pipewire'
+            ? 'Configurazione PipeWire AES67 scritta su disco. Riavvia con: systemctl --user restart pipewire (il bridge audio non e\' gestito da questa UI).'
             : 'Configurazione PipeWire AES67 generata su disco (daemon PipeWire non attivo in questo ambiente).'
           : sharedBridge.config.backend === 'jack'
             ? tools.jackDaemonActive
-              ? 'Parametri bridge JACK pronti (server JACK rilevato).'
-              : 'Script e parametri JACK pronti (server jackd/pw-jack non attivo in questo ambiente).'
-            : 'Profilo Windows WASAPI/ASIO generato su disco.';
+              ? 'Parametri bridge JACK scritti su disco (server JACK rilevato, avvio manuale).'
+              : 'Script e parametri JACK generati su disco (server jackd/pw-jack non attivo in questo ambiente).'
+            : 'Profilo descrittivo Windows WASAPI/ASIO scritto su disco: nessun driver installato e nessun bridge audio attivo.';
 
-      getWsHub?.()?.broadcast({ type: 'audio_bridge', timestamp: sharedBridge.updatedAt, active: true, backend: sharedBridge.config.backend });
+      getWsHub?.()?.broadcast({ type: 'audio_bridge', timestamp: sharedBridge.updatedAt, active: false, backend: sharedBridge.config.backend });
       res.json({ ok: true, configPath: targetPath, message: sharedBridge.message, configPreview: content });
     } catch (err) {
       sharedBridge.active = false;
@@ -1134,7 +1159,12 @@ export function createSystemRouter(deps: SystemRouterDeps, getWsHub?: () => Live
           : 'Server JACK attivo e pronto.'
       );
     } else if (bridge.tools.windowsHost) {
-      push('audio_bridge', 'Bridge Audio Host (Windows)', 'pass', 'Ambiente Windows rilevato (profilo WASAPI/FlexASIO disponibile).');
+      push(
+        'audio_bridge',
+        'Bridge Audio Host (Windows)',
+        'warn',
+        'Ambiente Windows rilevato: il bridge audio ASIO nativo non e\' ancora attivo in questa build (solo profilo descrittivo su disco). L\'audio RTP della scheda virtuale viene generato internamente.'
+      );
     } else {
       push(
         'audio_bridge',

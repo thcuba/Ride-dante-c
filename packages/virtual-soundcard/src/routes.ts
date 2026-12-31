@@ -23,7 +23,9 @@ export function createVirtualSoundcardRouter(): Router {
   });
 
   router.post('/config', async (req, res) => {
-    const checked = validateVirtualSoundcardConfig(req.body?.config ?? req.body);
+    const checked = validateVirtualSoundcardConfig(
+      virtualSoundcardManager.withPreservedClockPreferences(req.body?.config ?? req.body)
+    );
     if (!checked.ok) {
       res.status(400).json({ error: checked.error });
       return;
@@ -37,7 +39,9 @@ export function createVirtualSoundcardRouter(): Router {
   });
 
   router.post('/start', async (req, res) => {
-    const checked = validateVirtualSoundcardConfig(req.body?.config ?? req.body);
+    const checked = validateVirtualSoundcardConfig(
+      virtualSoundcardManager.withPreservedClockPreferences(req.body?.config ?? req.body)
+    );
     if (!checked.ok) {
       res.status(400).json({ error: checked.error });
       return;
