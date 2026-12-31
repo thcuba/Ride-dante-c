@@ -7,7 +7,7 @@ import { isAllowedDanteTargetIp, isStrictIpv4 } from './danteWire.ts';
 
 export type DiscoveryDeviceStatus = 'online' | 'mdns_only' | 'nack' | 'timeout' | 'error';
 // 'mdns-dnssd' is emitted by the C++ embedded mDNSResponder backend; 'avahi'/'mdns-raw' are legacy Node values.
-export type DiscoverySource = 'subnet-arc' | 'avahi' | 'mdns-raw' | 'mdns-dnssd';
+export type DiscoverySource = 'subnet-arc' | 'avahi' | 'mdns-raw' | 'mdns-dnssd' | 'local-http';
 
 export interface SubnetDiscoveryRecord {
   ip: string;

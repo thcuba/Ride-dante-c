@@ -28,3 +28,12 @@ Rilevamento automatico dell'host per `pipewire`, `pw-cli`, `pactl`, `jackd`, `ap
 ## Aggiornamenti
 
 La scheda virtuale standalone offre lo stesso pulsante **Aggiorna** e gli stessi endpoint dell'app principale, in modo indipendente (vedi [UPDATES.md](UPDATES.md)).
+
+## Rilevamento locale e Windows
+
+- **Windows 10/11 e Linux:** il controller interroga la scheda virtuale via HTTP locale (`VSOUNDCARD_URL`, default `http://127.0.0.1:3001`) oltre al probe ARC/ConMon reale; la scheda compare in *Subnet Discovery* come `local-http` anche quando multicast/mDNS non attraversano la LAN o il firewall.
+- **Clock automatico:** il clock e' di rete PTP (BMCA) con `mode: automatic_ptp_network`; il dominio PTP e' 0-127. Non si sceglie una sorgente manuale: si impostano solo le preferenze **Preferred Leader** e **Sync to External**, inviate dal controller con `SET_CLOCK_CONFIG` (formato wire: header 8 byte + `[0x00, 0x00, flags, domain, priority1, 0x00]`, flags@10 bit0=Preferred Leader bit1=Sync to External, domain@11, priority1@12).
+- **Onesta' del clock:** se nell'host non e' attivo uno stack PTP (`ptp4l`/linuxptp), lo stato riporta `ptpStackAvailable: false` e `ptpLocked: false`: la scheda non dichiara un lock hardware non verificato.
+- **ASIO:** il profilo di default e' `FlexASIO` / `flexasio_wasapi` (24-bit, 128 campioni). I driver ASIO realmente installati sono letti dal registro `HKLM\SOFTWARE\ASIO`: se FlexASIO non e' installato lo stato lo segnala. L'export `FlexASIO.toml` e' un profilo descrittivo, non installa driver e l'audio RTP generato internamente non viene ancora instradato dal driver ASIO del DAW (limite dichiarato).
+- **Persistenza:** configurazione, flag clock, etichette canali, sottoscrizioni e `wasRunning` sono salvati in `state.json` nella cartella dati (`VSOUNDCARD_DATA_DIR`, altrimenti `%LOCALAPPDATA%\AES67VirtualSoundcard` su Windows o `~/.aes67-virtual-soundcard`). Dopo un crash/riavvio la scheda riparte automaticamente se era in esecuzione (disabilitabile con `VSOUNDCARD_AUTOSTART=0`).
+- **Opcode ARC non implementati:** `SET_SAMPLE_RATE`, `SET_ENCODING`, `SET_LATENCY`, `SET_AES67_CONFIG`, configurazione flusso multicast, `SET_NETWORK_CONFIG`, `SET_SWITCH_MODE`, `SET_IDENTIFY`, `SET_DEVICE_LOCK` rispondono con NACK `0x0002`. Comandi clock non validi (dominio > 127 o frame troncati) vengono rifiutati: il controller risponde HTTP 400 senza inviare frame e la scheda risponde NACK.

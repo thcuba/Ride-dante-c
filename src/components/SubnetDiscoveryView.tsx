@@ -58,6 +58,7 @@ const ORIGIN_LABELS: Record<SubnetDiscoveryRecord['discoveredVia'], string> = {
   avahi: 'Avahi (legacy)',
   'mdns-raw': 'mDNS Raw',
   'mdns-dnssd': 'mDNSResponder embedded',
+  'local-http': 'Virtual Soundcard locale (HTTP)',
 };
 
 function renderStatusCell(record: SubnetDiscoveryRecord) {

@@ -384,6 +384,333 @@ function parseSampleRate(raw?: string): 44100 | 48000 | 88200 | 96000 | 176400 |
   return 48000;
 }
 
+interface LocalSoundcardHttpStatus {
+  running?: boolean;
+  startedAt?: string | null;
+  config?: {
+    deviceName?: string;
+    bindIp?: string;
+    interfaceName?: string;
+    sampleRate?: number;
+    encoding?: string;
+    packetTimeMs?: number;
+    ptpDomain?: number;
+    txChannels?: number;
+    rxChannels?: number;
+    sapAnnounceIntervalSec?: number;
+    danteArcBridge?: boolean;
+    danteArcPort?: number;
+    danteConmonPort?: number;
+    txStreams?: Array<{ id?: string; name?: string; address?: string; port?: number; channels?: number; enabled?: boolean; signalSource?: string }>;
+    rxStreams?: Array<{ id?: string; name?: string; address?: string; port?: number; channels?: number; enabled?: boolean }>;
+    asio?: {
+      enabled?: boolean;
+      driverName?: string;
+      bufferSizeSamples?: number;
+      sampleFormat?: string;
+      bridgeMode?: string;
+      preferredLeader?: boolean;
+      syncToExternal?: boolean;
+      clockSource?: string;
+    };
+  };
+  sapListening?: boolean;
+  arcBridgeActive?: boolean;
+  conmonBridgeActive?: boolean;
+  txStats?: Array<{ id?: string; name?: string; address?: string; port?: number; channels?: number; packets?: number; bitrateMbps?: number; active?: boolean; lastPacketAt?: string; levels?: Array<{ channel?: number; peakDbfs?: number; rmsDbfs?: number }> }>;
+  rxStats?: Array<{ id?: string; name?: string; address?: string; port?: number; channels?: number; packets?: number; bitrateMbps?: number; active?: boolean; lastPacketAt?: string; levels?: Array<{ channel?: number; peakDbfs?: number; rmsDbfs?: number }> }>;
+  warnings?: string[];
+  clockState?: {
+    mode?: string;
+    ptpDomain?: number;
+    preferredLeader?: boolean;
+    syncToExternal?: boolean;
+    priority1?: number;
+    ptpStackAvailable?: boolean;
+    ptpLocked?: boolean;
+    grandmasterId?: string | null;
+    offsetUs?: number | null;
+    note?: string;
+  };
+  asioDiagnostics?: {
+    bridgeMode?: string;
+    driverName?: string;
+    driverInstalled?: boolean;
+    detectedDrivers?: string[];
+    audioBridgeImplemented?: boolean;
+    note?: string;
+  };
+  persistedStatePath?: string | null;
+  arcChannels?: {
+    deviceName?: string;
+    txLabels?: string[];
+    rxLabels?: string[];
+    subscriptions?: Array<{ rxId?: number; txChannelLabel?: string; txDeviceName?: string }>;
+  };
+  linuxTools?: { windowsAsioDrivers?: string[]; ptp4l?: boolean; pipewire?: boolean };
+}
+
+/**
+ * The AES67 Virtual Soundcard runs as a separate local service. When its Dante ARC/ConMon
+ * bridge is active it answers UDP :4440/:8700 exactly like a Dante device, but discovery also
+ * needs to work when the bridge is off or the soundcard is stopped, so we query its local
+ * HTTP API directly (never proxying /api/vsoundcard/* through this server).
+ */
+function resolveSoundcardHttpBaseUrls(): string[] {
+  const urls: string[] = [];
+  const override = process.env.VSOUNDCARD_URL?.trim();
+  if (override) urls.push(override.replace(/\/+$/, ''));
+  if (!urls.includes('http://127.0.0.1:3001')) urls.push('http://127.0.0.1:3001');
+  return urls;
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs: number): Promise<unknown | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    if (!res.ok) return null;
+    return (await res.json()) as unknown;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface LocalSoundcardProbeResult {
+  ok: boolean;
+  baseUrl?: string;
+  version?: string;
+  status?: LocalSoundcardHttpStatus;
+  note: string;
+}
+
+async function probeLocalVirtualSoundcard(timeoutMs = 900): Promise<LocalSoundcardProbeResult> {
+  const bases = resolveSoundcardHttpBaseUrls();
+  for (const base of bases) {
+    const health = (await fetchJsonWithTimeout(base + '/api/health', timeoutMs)) as
+      | { ok?: boolean; module?: string; version?: string }
+      | null;
+    if (!health || health.ok !== true || health.module !== 'aes67-virtual-soundcard') continue;
+    const status = (await fetchJsonWithTimeout(base + '/api/vsoundcard/status', timeoutMs)) as LocalSoundcardHttpStatus | null;
+    if (!status) continue;
+    return {
+      ok: true,
+      baseUrl: base,
+      version: typeof health.version === 'string' ? health.version : undefined,
+      status,
+      note: 'Virtual Soundcard locale rilevata via HTTP su ' + base + '.',
+    };
+  }
+  return {
+    ok: false,
+    note:
+      bases.length > 0
+        ? 'Virtual Soundcard locale non raggiungibile su ' + bases.join(', ') + ' (servizio non avviato?).'
+        : 'Virtual Soundcard locale non raggiungibile.',
+  };
+}
+
+function findLocalInterfaceByIp(ip: string): { mac: string; subnetMask: string } {
+  const nets = os.networkInterfaces();
+  for (const entries of Object.values(nets)) {
+    for (const entry of entries ?? []) {
+      if (entry.family === 'IPv4' && entry.address === ip) {
+        const prefixFromNetmask = (entry.netmask ?? '').split('.').reduce((acc, part) => acc + (Number(part) >>> 0).toString(2).replace(/0/g, '').length, 0);
+        const mask = prefixFromNetmask > 0 ? '255.255.255.0' : (entry.netmask || '255.255.255.0');
+        return { mac: entry.mac || '00:00:00:00:00:00', subnetMask: mask };
+      }
+    }
+  }
+  return { mac: '00:00:00:00:00:00', subnetMask: '255.255.255.0' };
+}
+
+function buildLocalSoundcardDevice(
+  probe: LocalSoundcardProbeResult,
+  packets: PacketTrace[]
+): { running: boolean; device: Record<string, unknown>; note: string } {
+  const st = probe.status ?? {};
+  const cfg = st.config ?? {};
+  const nowIso = new Date().toISOString();
+  const running = st.running === true;
+  const target = probe.baseUrl ?? 'http://127.0.0.1:3001';
+  const source = 'Virtual Soundcard locale (' + target + ')';
+  packets.push(
+    makePacketTrace('TX', 'ARC', 3001, target, 'HTTP_GET', Buffer.from('GET /api/vsoundcard/status'), 'Richiesta stato ' + source)
+  );
+  packets.push(
+    makePacketTrace(
+      'RX',
+      'ARC',
+      3001,
+      target,
+      'SOUNDCARD_STATUS',
+      Buffer.from(JSON.stringify({ running, arcBridgeActive: st.arcBridgeActive, deviceName: cfg.deviceName })),
+      source + ': ' + (running ? 'motore attivo' : 'motore arrestato') + ', bridge ARC ' + (st.arcBridgeActive ? 'attivo' : 'inattivo')
+    )
+  );
+
+  const deviceName = (st.arcChannels?.deviceName || cfg.deviceName || 'AES67-Virtual-Soundcard').trim() || 'AES67-Virtual-Soundcard';
+  const sampleRate = parseSampleRate(String(cfg.sampleRate ?? 48000));
+  const encoding = cfg.encoding === 'L16' ? 'PCM16' : 'PCM24';
+  const txCount = Math.max(1, Math.min(64, Number(cfg.txChannels) || 8));
+  const rxCount = Math.max(1, Math.min(64, Number(cfg.rxChannels) || 8));
+  const txLabels = Array.isArray(st.arcChannels?.txLabels) ? st.arcChannels!.txLabels! : [];
+  const rxLabels = Array.isArray(st.arcChannels?.rxLabels) ? st.arcChannels!.rxLabels! : [];
+  const txStat = (st.txStats ?? []).find((s) => s.active) ?? (st.txStats ?? [])[0];
+  const rxStat = (st.rxStats ?? []).find((s) => s.active) ?? (st.rxStats ?? [])[0];
+  const levelFor = (stat: typeof txStat, idx: number): number | undefined => {
+    const lv = stat?.levels?.find((l) => l.channel === idx + 1) ?? stat?.levels?.[idx];
+    return typeof lv?.peakDbfs === 'number' ? lv.peakDbfs : undefined;
+  };
+  const txChannels = Array.from({ length: txCount }, (_, idx) => ({
+    id: idx + 1,
+    label: (txLabels[idx] || String(idx + 1).padStart(2, '0')).slice(0, 31),
+    ...(levelFor(txStat, idx) !== undefined ? { signalDb: levelFor(txStat, idx) } : {}),
+  }));
+  const rxChannels = Array.from({ length: rxCount }, (_, idx) => ({
+    id: idx + 1,
+    label: (rxLabels[idx] || String(idx + 1).padStart(2, '0')).slice(0, 31),
+    ...(levelFor(rxStat, idx) !== undefined ? { signalDb: levelFor(rxStat, idx) } : {}),
+  }));
+  const subscriptions = (st.arcChannels?.subscriptions ?? [])
+    .filter((s) => typeof s.rxId === 'number' && typeof s.txChannelLabel === 'string' && typeof s.txDeviceName === 'string')
+    .map((s) => ({
+      rxChannelId: Number(s.rxId),
+      txDeviceName: String(s.txDeviceName),
+      txChannelLabel: String(s.txChannelLabel),
+      createdAt: nowIso,
+    }));
+  const multicastFlows = (cfg.txStreams ?? [])
+    .filter((s) => s.enabled !== false && typeof s.address === 'string' && /^239\./.test(s.address))
+    .map((s, i) => ({
+      id: String(s.id || 'tx-mcast-' + (i + 1)),
+      address: String(s.address),
+      port: Number(s.port) || 5004,
+      channelIds: Array.from({ length: Math.max(1, Math.min(8, Number(s.channels) || 1)) }, (_, c) => c + 1),
+      createdAt: nowIso,
+      isAes67: true,
+    }));
+  const bindIp = typeof cfg.bindIp === 'string' && isStrictIpv4(cfg.bindIp) ? cfg.bindIp : '127.0.0.1';
+  const ifaceInfo = findLocalInterfaceByIp(bindIp);
+  const ca = st.clockState;
+  const tx = st.txStats ?? [];
+  const rx = st.rxStats ?? [];
+  const firstMcast = multicastFlows[0]?.address ?? '239.69.1.10';
+  const octalPrefix = firstMcast.split('.').slice(0, 2).join('.');
+  const startedAtMs = st.startedAt ? Date.parse(st.startedAt) : NaN;
+  const uptimeHours = running && Number.isFinite(startedAtMs) ? Math.max(0, (Date.now() - startedAtMs) / 3_600_000) : 0;
+  const bridgeOff = !st.arcBridgeActive;
+  const warnings = Array.isArray(st.warnings) ? st.warnings.filter((w): w is string => typeof w === 'string') : [];
+
+  const device: Record<string, unknown> = {
+    id: 'local-vsoundcard',
+    name: deviceName,
+    manufacturer: 'AES67 Virtual Soundcard',
+    model: 'Virtual Soundcard software (AES67 / RTP)',
+    productVersion: probe.version || '1.0.0',
+    danteVersion: 'ARC bridge software',
+    firmwareVersion: 'N/D (software)',
+    switchMode: 'Switched',
+    sampleRate,
+    encoding,
+    latencyMs: cfg.packetTimeMs === 0.25 || cfg.packetTimeMs === 1 ? cfg.packetTimeMs : 1.0,
+    maxTxFlows: Math.max(8, Math.ceil(Math.max(txCount, 4) / 2)),
+    maxRxFlows: Math.max(8, Math.ceil(Math.max(rxCount, 4) / 2)),
+    txChannels,
+    rxChannels,
+    subscriptions,
+    multicastFlows,
+    primaryNet: {
+      mode: 'Static',
+      ip: bindIp,
+      subnetMask: bindIp.startsWith('127.') ? '255.0.0.0' : ifaceInfo.subnetMask,
+      gateway: '',
+      mac: ifaceInfo.mac,
+      linkUp: running,
+      linkSpeedMbps: 1000,
+      duplex: running ? 'Full' : 'None',
+      rxErrors: 0,
+      txErrors: 0,
+      crcErrors: 0,
+      droppedPackets: 0,
+    },
+    secondaryNet: {
+      mode: 'DHCP',
+      ip: '',
+      subnetMask: '',
+      gateway: '',
+      mac: '00:00:00:00:00:00',
+      linkUp: false,
+      linkSpeedMbps: 0,
+      duplex: 'None',
+      rxErrors: 0,
+      txErrors: 0,
+      crcErrors: 0,
+      droppedPackets: 0,
+    },
+    clock: {
+      preferredLeader: Boolean(ca?.preferredLeader),
+      syncToExternal: Boolean(ca?.syncToExternal),
+      domain: typeof ca?.ptpDomain === 'number' ? ca.ptpDomain : typeof cfg.ptpDomain === 'number' ? cfg.ptpDomain : 0,
+      ptpVersion: 'PTPv2',
+      priority1: typeof ca?.priority1 === 'number' ? ca.priority1 : 128,
+      priority2: 128,
+      offsetUs: typeof ca?.offsetUs === 'number' ? ca.offsetUs : 0,
+      jitterUs: 0,
+      frequencyOffsetPpm: 0,
+      grandmasterChanges: 0,
+    },
+    aes67: {
+      supported: true,
+      enabled: true,
+      prefix: /^239\.\d+$/.test(octalPrefix) ? octalPrefix : '239.69',
+      sapIntervalSec: Number(cfg.sapAnnounceIntervalSec) || 5,
+    },
+    security: {
+      locked: false,
+      pin: '0000',
+    },
+    identifying: false,
+    uptimeHours: Math.round(uptimeHours * 100) / 100,
+    temperatureC: 0,
+    latencyHistogram: [0, 0, 0, 0, 0, 0],
+    arcPort: Number(cfg.danteArcPort) || 4440,
+    conmonPort: Number(cfg.danteConmonPort) || 8700,
+    lastSyncAt: nowIso,
+    lastSyncStatus: running && !bridgeOff ? 'ack' : 'nack',
+    discoveredVia: 'local-http',
+    localSoundcard: {
+      running,
+      arcBridgeActive: Boolean(st.arcBridgeActive),
+      conmonBridgeActive: Boolean(st.conmonBridgeActive),
+      sapListening: Boolean(st.sapListening),
+      warnings,
+      asioDiagnostics: st.asioDiagnostics ?? null,
+      clockState: st.clockState ?? null,
+      persistedStatePath: st.persistedStatePath ?? null,
+      baseUrl: target,
+      txStats: tx.map((s) => ({ id: s.id, name: s.name, packets: s.packets ?? 0, bitrateMbps: s.bitrateMbps ?? 0, active: Boolean(s.active), lastPacketAt: s.lastPacketAt })),
+      rxStats: rx.map((s) => ({ id: s.id, name: s.name, packets: s.packets ?? 0, bitrateMbps: s.bitrateMbps ?? 0, active: Boolean(s.active), lastPacketAt: s.lastPacketAt })),
+    },
+  };
+
+  let note: string;
+  if (!running) {
+    note =
+      'Virtual Soundcard locale "' + deviceName + '" trovata su ' + target + ' ma il motore è arrestato: avviala dalla schermata Virtual Soundcard per usare ARC/ConMon/RTP.';
+  } else if (bridgeOff) {
+    note =
+      'Virtual Soundcard locale "' + deviceName + '" attiva su ' + target + ' ma il bridge Dante ARC è disattivato (nessuna risposta UDP ' + (cfg.danteArcPort ?? 4440) + '): abilita "Compatibilità Dante" nelle opzioni.';
+  } else {
+    note =
+      'Virtual Soundcard locale "' + deviceName + '" rilevata su ' + target + ' — bridge ARC UDP ' + (cfg.danteArcPort ?? 4440) + ' / ConMon ' + (cfg.danteConmonPort ?? 8700) + ' attivo, ' + txCount + ' Tx / ' + rxCount + ' Rx, ' + sampleRate + ' Hz ' + encoding + '.';
+  }
+  if (warnings.length > 0) note += ' Avvisi: ' + warnings.join(' | ');
+  return { running, device, note };
+}
+
 async function interrogateDanteDevice(
   ip: string,
   port: number,
@@ -915,9 +1242,23 @@ app.post('/api/dante/discover', async (req, res) => {
   }
   notes.push(rawMdns.note);
 
-  // Interrogate up to 24 discovered devices over UDP 4440
+  // Local AES67 Virtual Soundcard discovery (HTTP, works even if its ARC bridge is off)
   const devices: Array<Record<string, unknown>> = [];
-  const entries = Array.from(candidates.entries()).slice(0, 24);
+  const localProbe = await probeLocalVirtualSoundcard(750);
+  let localSoundcardDetected = false;
+  if (localProbe.ok && localProbe.status) {
+    const localBuilt = buildLocalSoundcardDevice(localProbe, packets);
+    devices.push(localBuilt.device);
+    notes.push(localBuilt.note);
+    localSoundcardDetected = true;
+  } else {
+    notes.push(localProbe.note);
+  }
+
+  // Interrogate up to 24 discovered devices over UDP 4440
+  const entries = Array.from(candidates.entries())
+    .filter(([ip]) => !(localSoundcardDetected && ip.startsWith('127.')))
+    .slice(0, 24);
   for (const [ip, entry] of entries) {
     const port = clampPort(entry.svc.port, 4440);
     const sync = await interrogateDanteDevice(ip, port, entry.svc, entry.via, 8700, 'low');
@@ -938,10 +1279,38 @@ app.post('/api/dante/discover', async (req, res) => {
     ptp4lAvailable,
     pipewireAvailable,
     discoveredCount: devices.length,
+    localSoundcardDetected,
     devices,
     packets,
     notes,
     rawOutput: rawOutput || undefined,
+  });
+});
+
+app.post('/api/dante/local-soundcard', async (_req, res) => {
+  const packets: PacketTrace[] = [];
+  const probe = await probeLocalVirtualSoundcard(900);
+  if (!probe.ok || !probe.status) {
+    res.json({
+      ok: false,
+      status: 'not-found',
+      packets,
+      note: probe.note,
+    });
+    return;
+  }
+  const built = buildLocalSoundcardDevice(probe, packets);
+  res.json({
+    ok: true,
+    status: 'found',
+    baseUrl: probe.baseUrl,
+    version: probe.version,
+    running: built.running,
+    arcBridgeActive: Boolean(probe.status.arcBridgeActive),
+    conmonBridgeActive: Boolean(probe.status.conmonBridgeActive),
+    device: built.device,
+    packets,
+    note: built.note,
   });
 });
 
@@ -1202,6 +1571,25 @@ app.post('/api/dante/sync-device', async (req, res) => {
   }
   const port = clampPort(req.body?.port, 4440);
   const conmonPort = clampPort(req.body?.conmonPort, 8700);
+  if (ipRaw.startsWith('127.')) {
+    const packets: PacketTrace[] = [];
+    const probe = await probeLocalVirtualSoundcard(900);
+    if (probe.ok && probe.status) {
+      const built = buildLocalSoundcardDevice(probe, packets);
+      const device = built.device as Record<string, unknown>;
+      device.arcPort = port;
+      device.conmonPort = conmonPort;
+      res.json({
+        ok: true,
+        status: 'reply',
+        rttMs: 0,
+        device,
+        packets,
+        note: built.note,
+      });
+      return;
+    }
+  }
   const result = await interrogateDanteDevice(ipRaw, port, undefined, 'udp-ip', conmonPort);
   res.json(result);
 });
@@ -1378,10 +1766,42 @@ app.post('/api/dante/arc-send', async (req, res) => {
       break;
     }
     case 'set_clock_config': {
-      const preferredLeader = Boolean(cmd.preferredLeader);
-      const syncToExternal = Boolean(cmd.syncToExternal);
-      const domain = Number.isInteger(Number(cmd.domain)) ? Math.min(127, Math.max(0, Number(cmd.domain))) : 0;
-      const priority1 = Number.isInteger(Number(cmd.priority1)) ? Math.min(255, Math.max(0, Number(cmd.priority1))) : 128;
+      // Validazione stretta: un dominio/priorita' fuori range o non valido deve essere rifiutato (HTTP 400)
+      // e non silenziosamente "clampato" a un valore diverso da quello richiesto.
+      if (
+        cmd.preferredLeader !== undefined &&
+        typeof cmd.preferredLeader !== 'boolean'
+      ) {
+        res.status(400).json({ error: 'Parametro preferredLeader non valido (booleano).' });
+        return;
+      }
+      if (
+        cmd.syncToExternal !== undefined &&
+        typeof cmd.syncToExternal !== 'boolean'
+      ) {
+        res.status(400).json({ error: 'Parametro syncToExternal non valido (booleano).' });
+        return;
+      }
+      let domain = 0;
+      if (cmd.domain !== undefined && cmd.domain !== null) {
+        const domNum = Number(cmd.domain);
+        if (!Number.isInteger(domNum) || domNum < 0 || domNum > 127) {
+          res.status(400).json({ error: 'Dominio PTP non valido (intero 0-127).' });
+          return;
+        }
+        domain = domNum;
+      }
+      let priority1 = 128;
+      if (cmd.priority1 !== undefined && cmd.priority1 !== null) {
+        const prioNum = Number(cmd.priority1);
+        if (!Number.isInteger(prioNum) || prioNum < 0 || prioNum > 255) {
+          res.status(400).json({ error: 'Priorita\' PTP priority1 non valida (intero 0-255).' });
+          return;
+        }
+        priority1 = prioNum;
+      }
+      const preferredLeader = cmd.preferredLeader === true;
+      const syncToExternal = cmd.syncToExternal === true;
       frame = encodeArcSetClockConfig(seq, preferredLeader, syncToExternal, domain, priority1);
       opcodeName = 'SET_CLOCK_CONFIG';
       summary = `SET_CLOCK_CONFIG Pref=${preferredLeader ? 'ON' : 'OFF'} Ext=${syncToExternal ? 'ON' : 'OFF'} D${domain}`;
@@ -1488,7 +1908,9 @@ app.post('/api/dante/arc-send', async (req, res) => {
       summary,
       note: ack
         ? `ACK da ${ipRaw}:${port} per ${opcodeName} (${result.rttMs ?? 0} ms).`
-        : `Dispositivo ${ipRaw}:${port} ha risposto con stato 0x${hdr.statusCode.toString(16).padStart(4, '0')} per ${opcodeName}.`,
+        : hdr.statusCode === 0x0002
+          ? `NACK (comando non supportato, stato 0x0002) da ${ipRaw}:${port} per ${opcodeName}.`
+          : `Dispositivo ${ipRaw}:${port} ha rifiutato ${opcodeName} con stato 0x${hdr.statusCode.toString(16).padStart(4, '0')}.`,
     });
     return;
   }

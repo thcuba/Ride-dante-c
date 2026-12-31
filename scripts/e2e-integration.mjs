@@ -74,6 +74,23 @@ async function stopProcess(proc) {
   });
 }
 
+async function crashProcess(proc) {
+  if (!proc || proc.child.exitCode !== null || proc.child.killed) return;
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 3000);
+    proc.child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    try {
+      proc.child.kill('SIGKILL');
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
+}
+
 async function waitForJson(url, predicate, timeoutMs = 10_000) {
   const deadline = Date.now() + timeoutMs;
   let lastError = null;
@@ -121,15 +138,19 @@ async function run() {
 
   try {
     console.log('[E2E] Starting Dante Control Linux and standalone AES67 Virtual Soundcard...');
+    const vscDataDir = path.join(tempDataDir, 'vsc');
     mainProc = startProcess('DanteControlLinux', 'server.ts', {
       NODE_ENV: 'production',
       PORT: String(MAIN_PORT),
       DANTE_DATA_DIR: tempDataDir,
+      VSOUNDCARD_URL: VSC_URL,
     });
     vscProc = startProcess('VirtualSoundcard', 'packages/virtual-soundcard/src/standaloneServer.ts', {
       VSOUNDCARD_PORT: String(VSC_PORT),
       PORT: String(VSC_PORT),
       VSOUNDCARD_HOST: '127.0.0.1',
+      VSOUNDCARD_DATA_DIR: vscDataDir,
+      VSOUNDCARD_AUTOSTART: '0',
     });
 
     const mainHealth = await waitForJson(`${MAIN_URL}/api/health`, (d) => d.ok === true);
@@ -152,6 +173,16 @@ async function run() {
     const decoupledBody = await decoupledRes.json();
     assert.ok(decoupledBody.error, '404 response must return JSON error');
 
+    // Local soundcard HTTP probe: before start the installed card is found but reported as stopped
+    const beforeStart = await postJson(`${MAIN_URL}/api/dante/local-soundcard`, {});
+    assert.equal(beforeStart.ok, true, beforeStart.note);
+    assert.equal(beforeStart.status, 'found');
+    assert.equal(beforeStart.running, false);
+    assert.equal(beforeStart.arcBridgeActive, false);
+    assert.equal(beforeStart.device.id, 'local-vsoundcard');
+    assert.equal(beforeStart.device.discoveredVia, 'local-http');
+    assert.equal(beforeStart.device.lastSyncStatus, 'nack');
+
     // Confirm both built web UIs serve HTML
     const mainHtml = await (await fetch(`${MAIN_URL}/`)).text();
     assert.match(mainHtml, /Dante Control Linux/);
@@ -163,7 +194,6 @@ async function run() {
     await postJson(`${VSC_URL}/api/vsoundcard/start`, {
       deviceName: DEVICE_NAME,
       bindIp: '127.0.0.1',
-      interfaceName: 'lo',
       sampleRate: 48000,
       encoding: 'L24',
       packetTimeMs: 1,
@@ -174,6 +204,7 @@ async function run() {
       danteArcBridge: true,
       danteArcPort: ARC_PORT,
       danteConmonPort: CONMON_PORT,
+      interfaceName: 'Connessione alla rete locale (LAN)',
       txStreams: [
         {
           id: 'e2e-tx-1',
@@ -253,6 +284,88 @@ async function run() {
     assert.equal(initialSync.device.txChannels.length, 4);
     assert.equal(initialSync.device.rxChannels.length, 4);
 
+    // Controller auto-detects the local AES67 Virtual Soundcard over localhost HTTP (no mDNS needed)
+    const localFound = await postJson(`${MAIN_URL}/api/dante/local-soundcard`, {});
+    assert.equal(localFound.ok, true, localFound.note);
+    assert.equal(localFound.status, 'found');
+    assert.equal(localFound.running, true);
+    assert.equal(localFound.arcBridgeActive, true);
+    assert.equal(localFound.conmonBridgeActive, true);
+    assert.equal(localFound.device.discoveredVia, 'local-http');
+    assert.equal(localFound.device.name, DEVICE_NAME);
+    assert.equal(localFound.device.txChannels.length, 4);
+    assert.equal(localFound.device.rxChannels.length, 4);
+    assert.equal(localFound.device.lastSyncStatus, 'ack');
+    assert.equal(localFound.device.clock.preferredLeader, false);
+    assert.equal(localFound.device.clock.syncToExternal, false);
+    assert.equal(localFound.device.clock.domain, 0);
+    assert.equal(localFound.device.localSoundcard.clockState.mode, 'automatic_ptp_network');
+    assert.equal(localFound.device.localSoundcard.asioDiagnostics.driverName, 'FlexASIO');
+    assert.equal(localFound.device.localSoundcard.asioDiagnostics.audioBridgeImplemented, false);
+
+    const discover = await postJson(`${MAIN_URL}/api/dante/discover`, {});
+    assert.equal(discover.localSoundcardDetected, true);
+    const localDiscovered = discover.devices.find((d) => d.discoveredVia === 'local-http');
+    assert.ok(localDiscovered, 'discover must include the local Virtual Soundcard');
+    assert.equal(localDiscovered.id, 'local-vsoundcard');
+    assert.equal(localDiscovered.name, DEVICE_NAME);
+
+    // sync-device on loopback resolves via local HTTP instead of timing out on UDP
+    const localSync = await postJson(`${MAIN_URL}/api/dante/sync-device`, {
+      ip: '127.0.0.1',
+      port: ARC_PORT,
+      conmonPort: CONMON_PORT,
+    });
+    assert.equal(localSync.status, 'reply');
+    assert.equal(localSync.device.discoveredVia, 'local-http');
+    assert.equal(localSync.device.arcPort, ARC_PORT);
+    assert.equal(localSync.device.conmonPort, CONMON_PORT);
+    assert.equal(localSync.device.name, DEVICE_NAME);
+
+    // Dante-style clock preferences: automatic network clock, only Preferred Leader / Sync to External are toggles
+    const clockOn = await postJson(`${MAIN_URL}/api/dante/arc-send`, {
+      targetIp: '127.0.0.1',
+      port: ARC_PORT,
+      command: { type: 'set_clock_config', preferredLeader: true, syncToExternal: true, domain: 7, priority1: 90 },
+    });
+    assert.equal(clockOn.status, 'ack');
+    const afterClockOn = await postJson(`${MAIN_URL}/api/dante/local-soundcard`, {});
+    assert.equal(afterClockOn.device.clock.preferredLeader, true);
+    assert.equal(afterClockOn.device.clock.syncToExternal, true);
+    assert.equal(afterClockOn.device.clock.domain, 7);
+    assert.equal(afterClockOn.device.clock.priority1, 90);
+    assert.equal(afterClockOn.device.localSoundcard.clockState.mode, 'automatic_ptp_network');
+    assert.equal(afterClockOn.device.localSoundcard.clockState.ptpLocked, false);
+
+    const clockOff = await postJson(`${MAIN_URL}/api/dante/arc-send`, {
+      targetIp: '127.0.0.1',
+      port: ARC_PORT,
+      command: { type: 'set_clock_config', preferredLeader: false, syncToExternal: true, domain: 7, priority1: 90 },
+    });
+    assert.equal(clockOff.status, 'ack');
+    const afterClockOff = await postJson(`${MAIN_URL}/api/dante/local-soundcard`, {});
+    assert.equal(afterClockOff.device.clock.preferredLeader, false);
+    assert.equal(afterClockOff.device.clock.syncToExternal, true);
+
+    // Out-of-range PTP domain must be rejected with HTTP 400 and leave the config untouched
+    const badClockRes = await fetch(`${MAIN_URL}/api/dante/arc-send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetIp: '127.0.0.1',
+        port: ARC_PORT,
+        command: { type: 'set_clock_config', preferredLeader: true, syncToExternal: false, domain: 400 },
+      }),
+    });
+    assert.equal(badClockRes.status, 400);
+    const badClock = await badClockRes.json();
+    assert.ok(badClock.error, 'invalid clock config must return a JSON error');
+    const afterBadClock = await postJson(`${MAIN_URL}/api/dante/local-soundcard`, {});
+    assert.equal(afterBadClock.device.clock.domain, 7);
+    assert.equal(afterBadClock.device.clock.preferredLeader, false);
+    assert.equal(afterBadClock.device.clock.syncToExternal, true);
+    console.log('[E2E] Local HTTP detection + Dante-style clock config checks passed.');
+
     // Real ConMon telemetry check
     const telemetry = await postJson(`${MAIN_URL}/api/dante/telemetry`, {
       ip: '127.0.0.1',
@@ -323,6 +436,58 @@ async function run() {
     assert.equal(stopped.running, false);
     assert.equal(stopped.arcBridgeActive, false);
     assert.equal(stopped.conmonBridgeActive, false);
+    const stoppedProbe = await postJson(`${MAIN_URL}/api/dante/local-soundcard`, {});
+    assert.equal(stoppedProbe.ok, true);
+    assert.equal(stoppedProbe.running, false);
+    assert.equal(stoppedProbe.device.lastSyncStatus, 'nack');
+
+    // Persistence: after an unclean shutdown (card running) the service must auto-start and restore labels/config
+    const restarted = await postJson(`${VSC_URL}/api/vsoundcard/start`, {
+      deviceName: DEVICE_NAME,
+      bindIp: '127.0.0.1',
+      interfaceName: 'Connessione alla rete locale (LAN)',
+      sampleRate: 48000,
+      encoding: 'L24',
+      packetTimeMs: 1,
+      ptpDomain: 7,
+      txChannels: 4,
+      rxChannels: 4,
+      danteArcBridge: true,
+      danteArcPort: ARC_PORT,
+      danteConmonPort: CONMON_PORT,
+    });
+    assert.equal(restarted.running, true);
+    assert.equal(restarted.arcChannels.txLabels[0], 'Main-L');
+    assert.equal(restarted.arcChannels.rxLabels[0], 'Mon-L');
+    // Simulate a crash: SIGKILL the standalone server so no graceful /stop handler persists wasRunning=false
+    await crashProcess(vscProc);
+    vscProc = startProcess('VirtualSoundcard', 'packages/virtual-soundcard/src/standaloneServer.ts', {
+      VSOUNDCARD_PORT: String(VSC_PORT),
+      PORT: String(VSC_PORT),
+      VSOUNDCARD_HOST: '127.0.0.1',
+      VSOUNDCARD_DATA_DIR: vscDataDir,
+    });
+    const vscHealth2 = await waitForJson(
+      `${VSC_URL}/api/health`,
+      (d) => d.ok === true && d.arcBridgeActive === true,
+      10_000
+    );
+    assert.equal(vscHealth2.ok, true);
+    const restoredStatus = await (await fetch(`${VSC_URL}/api/vsoundcard/status`)).json();
+    assert.equal(restoredStatus.running, true, 'auto-start must restore a previously running soundcard');
+    assert.equal(restoredStatus.arcBridgeActive, true);
+    assert.equal(restoredStatus.conmonBridgeActive, true);
+    assert.equal(restoredStatus.config.deviceName, DEVICE_NAME);
+    assert.equal(restoredStatus.config.danteArcPort, ARC_PORT);
+    assert.equal(restoredStatus.config.danteArcBridge, true);
+    assert.equal(restoredStatus.arcChannels.txLabels[0], 'Main-L');
+    assert.equal(restoredStatus.arcChannels.rxLabels[0], 'Mon-L');
+    assert.equal(restoredStatus.clockState.preferredLeader, false);
+    assert.equal(restoredStatus.clockState.syncToExternal, true);
+    assert.equal(restoredStatus.clockState.ptpDomain, 7);
+    assert.ok(restoredStatus.persistedStatePath, 'persistedStatePath must be exposed');
+    assert.equal(fs.existsSync(restoredStatus.persistedStatePath), true);
+    console.log('[E2E] Persistence + auto-start after crash checks passed.');
 
     console.log('[E2E] All real UDP ARC/ConMon/RTP integration checks passed.');
   } catch (err) {

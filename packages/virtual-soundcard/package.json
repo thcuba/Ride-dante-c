@@ -16,7 +16,7 @@
     "start": "node src/standaloneServer.ts",
     "lint": "tsc --noEmit",
     "check:isolation": "node scripts/check-isolation.mjs",
-    "test": "tsx --test src/aes67Engine.test.ts src/internal/helpers.test.ts src/update.test.ts",
+    "test": "tsx --test src/aes67Engine.test.ts src/internal/helpers.test.ts src/update.test.ts src/service.test.ts",
     "pack:archive": "bash scripts/package-archive.sh"
   },
   "engines": {

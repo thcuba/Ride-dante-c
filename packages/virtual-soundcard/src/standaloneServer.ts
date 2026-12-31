@@ -87,7 +87,7 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', async (_req, res) => {
   res.json({
     ok: true,
     module: 'aes67-virtual-soundcard',
@@ -97,6 +97,7 @@ app.get('/api/health', (_req, res) => {
     hostname: os.hostname(),
     port: PORT,
     uiAvailable: fs.existsSync(path.join(distDir, 'index.html')),
+    arcBridgeActive: Boolean((await virtualSoundcardManager.getStatus()).arcBridgeActive),
   });
 });
 
@@ -154,6 +155,12 @@ if (fs.existsSync(path.join(distDir, 'index.html'))) {
 
 const server = app.listen(PORT, HOST, () => {
   console.log(`AES67 Virtual Soundcard listening on http://${HOST}:${PORT}`);
+  // Carica la configurazione persistita e riavvia la scheda se era attiva.
+  void virtualSoundcardManager.initialize().then((status) => {
+    console.log(`AES67 Virtual Soundcard initialized: running=${status.running} arcBridge=${status.arcBridgeActive} conmonBridge=${status.conmonBridgeActive}`);
+  }).catch((err) => {
+    console.error('AES67 Virtual Soundcard initialize failed:', err);
+  });
 });
 httpServer = server;
 

@@ -12,6 +12,7 @@ export type AppTab =
   | 'discovery'
   | 'events'
   | 'linux_host'
+  | 'vsoundcard'
   | 'system';
 
 export interface DanteChannel {
@@ -109,7 +110,39 @@ export interface DanteDevice {
   conmonPort?: number;
   lastSyncAt?: string;
   lastSyncStatus?: 'ack' | 'timeout' | 'error' | 'nack';
-  discoveredVia?: 'avahi' | 'mdns-raw' | 'mdns-dnssd' | 'subnet-arc' | 'udp-ip' | 'manual';
+  discoveredVia?: 'avahi' | 'mdns-raw' | 'mdns-dnssd' | 'subnet-arc' | 'udp-ip' | 'local-http' | 'manual';
+  /** Stato locale del modulo AES67 Virtual Soundcard (presente quando discoveredVia === 'local-http'). */
+  localSoundcard?: LocalSoundcardInfo;
+}
+
+export interface LocalSoundcardInfo {
+  running: boolean;
+  arcBridgeActive: boolean;
+  conmonBridgeActive: boolean;
+  sapListening: boolean;
+  warnings: string[];
+  baseUrl: string;
+  persistedStatePath: string | null;
+  clockState?: {
+    mode: 'automatic_ptp_network';
+    ptpDomain: number;
+    preferredLeader: boolean;
+    syncToExternal: boolean;
+    priority1: number;
+    ptpStackAvailable: boolean;
+    ptpLocked: boolean;
+    grandmasterId: string | null;
+    offsetUs: number | null;
+    note: string;
+  };
+  asioDiagnostics?: {
+    bridgeMode: string;
+    driverName: string;
+    driverInstalled: boolean;
+    detectedDrivers: string[];
+    audioBridgeImplemented: boolean;
+    note: string;
+  };
 }
 
 export type ClockRole = 'Leader' | 'Follower' | 'External' | 'Sync Error';

@@ -5,6 +5,8 @@
 
 import dgram from 'dgram';
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import {
@@ -39,7 +41,7 @@ import {
   measurePcmPayloadLevels,
   rtpPacketIpSizeBytes,
   rtpSequenceDelta,
-  sanitizeLinuxIface,
+  sanitizeInterfaceName,
   samplesPerRtpPacket,
   updateRfc3550JitterUs,
   type Aes67Encoding,
@@ -75,6 +77,18 @@ import {
 const METER_REFRESH_INTERVAL_MS = 25; // ~40 Hz studio meter update rate (avoids 1-4 kHz per-packet math)
 const RX_STALE_TIMEOUT_MS = 1500; // Decay RX bitrate & meters when sender stops transmitting
 const SAP_ENTRY_TTL_MS = 60_000; // Prune unrefreshed SAP announcements after 60 s
+
+export function resolveSoundcardDataDir(): string {
+  const fromEnv = process.env.VSOUNDCARD_DATA_DIR?.trim();
+  if (fromEnv) return path.resolve(fromEnv);
+  const localAppData = process.env.LOCALAPPDATA?.trim();
+  if (localAppData) return path.join(localAppData, 'AES67VirtualSoundcard');
+  return path.join(os.homedir(), '.aes67-virtual-soundcard');
+}
+
+function resolveAsioSafe(config: VirtualSoundcardConfig): AsioConfig {
+  return config.asio ?? createDefaultAsioConfig(config.rxChannels, config.txChannels);
+}
 
 interface TxRuntime {
   cfg: VirtualTxStreamConfig;
@@ -135,11 +149,56 @@ export interface VirtualSoundcardStatus {
   discoveredStreams: DiscoveredAes67Stream[];
   warnings: string[];
   linuxTools: LinuxAudioToolsStatus;
+  clockState: SoundcardClockState;
+  asioDiagnostics: AsioDiagnostics;
+  persistedStatePath: string | null;
+  arcChannels: {
+    deviceName: string;
+    txLabels: string[];
+    rxLabels: string[];
+    subscriptions: Array<{ rxId: number; txChannelLabel: string; txDeviceName: string }>;
+  };
 }
 
 interface ArcSubscriptionEntry {
   txChannelLabel: string;
   txDeviceName: string;
+}
+
+export interface SoundcardClockState {
+  /** Il clock di rete e' sempre automatico (PTP IEEE 1588, elezione BMCA). */
+  mode: 'automatic_ptp_network';
+  ptpDomain: number;
+  preferredLeader: boolean;
+  syncToExternal: boolean;
+  priority1: number;
+  /** true solo se uno stack PTP (ptp4l/linuxptp) e' realmente presente e agganciato. */
+  ptpStackAvailable: boolean;
+  ptpLocked: boolean;
+  grandmasterId: string | null;
+  offsetUs: number | null;
+  note: string;
+}
+
+export interface AsioDiagnostics {
+  bridgeMode: AsioHostBridgeMode;
+  driverName: string;
+  driverInstalled: boolean;
+  detectedDrivers: string[];
+  /** Il bridge ASIO attuale inoltra audio reale della DAW verso AES67 solo se true. */
+  audioBridgeImplemented: boolean;
+  note: string;
+}
+
+interface PersistedSoundcardState {
+  schemaVersion: 1;
+  config: VirtualSoundcardConfig;
+  wasRunning: boolean;
+  arcDeviceName: string;
+  arcTxLabels: string[];
+  arcRxLabels: string[];
+  arcSubscriptions: Array<{ rxId: number; txChannelLabel: string; txDeviceName: string }>;
+  clockPriority1?: number;
 }
 
 let cachedTools: { at: number; data: LinuxAudioToolsStatus } | null = null;
@@ -244,7 +303,7 @@ export function validateVirtualSoundcardConfig(raw: unknown): {
   if (!isAllowedDanteTargetIp(bindIp)) {
     return { ok: false, error: 'Indirizzo IP di bind non consentito (usare LAN privata, link-local o 127.0.0.1).' };
   }
-  const interfaceName = sanitizeLinuxIface(String(input.interfaceName ?? 'lo'));
+  const interfaceName = sanitizeInterfaceName(input.interfaceName, 'lo');
 
   const sampleRate = Number(input.sampleRate) as Aes67SampleRate;
   if (!AES67_ALLOWED_SAMPLE_RATES.includes(sampleRate)) {
@@ -271,7 +330,9 @@ export function validateVirtualSoundcardConfig(raw: unknown): {
     return { ok: false, error: 'Numero canali Rx non valido (1-32).' };
   }
   const sapAnnounceIntervalSec = Math.max(1, Math.min(60, Math.round(Number(input.sapAnnounceIntervalSec ?? 5))));
-  const danteArcBridge = Boolean(input.danteArcBridge);
+  // Default ON: il controller deve poter rilevare la soundcard appena avviata.
+  // Un false esplicito resta rispettato.
+  const danteArcBridge = input.danteArcBridge === undefined ? true : Boolean(input.danteArcBridge);
   const danteArcPort = Number(input.danteArcPort ?? 4440);
   const danteConmonPort = Number(input.danteConmonPort ?? 8700);
   if (!isValidRtpPort(danteArcPort) || !isValidRtpPort(danteConmonPort)) {
@@ -407,9 +468,8 @@ export function validateVirtualSoundcardConfig(raw: unknown): {
     if (!ASIO_ALLOWED_BRIDGE_MODES.includes(bridgeMode)) {
       return { ok: false, error: 'Modalità bridge ASIO non valida.' };
     }
-    const clockSource = (
-      rawAsio.clockSource === 'internal_asio' ? 'internal_asio' : 'ptp_aes67'
-    ) as AsioClockSource;
+    // Il clock di rete e' sempre automatico (PTP BMCA): eventuali valori legacy vengono ignorati.
+    const clockSource: AsioClockSource = 'ptp_aes67';
     const inputChannels = Math.round(Number(rawAsio.inputChannels ?? rxChannels));
     const outputChannels = Math.round(Number(rawAsio.outputChannels ?? txChannels));
     if (
@@ -429,6 +489,8 @@ export function validateVirtualSoundcardConfig(raw: unknown): {
       sampleFormat,
       bridgeMode,
       clockSource,
+      preferredLeader: Boolean(rawAsio.preferredLeader),
+      syncToExternal: Boolean(rawAsio.syncToExternal),
       inputChannels,
       outputChannels,
     };
@@ -457,10 +519,16 @@ export function validateVirtualSoundcardConfig(raw: unknown): {
   };
 }
 
-function makeArcReply(seq: number, opcode: number, status: number, payload: Buffer = Buffer.alloc(0)): Buffer {
+function makeArcReply(
+  seq: number,
+  opcode: number,
+  status: number,
+  payload: Buffer = Buffer.alloc(0),
+  protocolVersion = 0x27ff
+): Buffer {
   const len = 10 + payload.length;
   const buf = Buffer.alloc(len);
-  buf.writeUInt16BE(0x27ff, 0);
+  buf.writeUInt16BE(protocolVersion & 0xffff, 0);
   buf.writeUInt16BE(len, 2);
   buf.writeUInt16BE(seq & 0xffff, 4);
   buf.writeUInt16BE(opcode & 0xffff, 6);
@@ -506,6 +574,8 @@ class VirtualSoundcardManager {
   private arcRxLabels: string[] = [];
   private arcSubscriptions = new Map<number, ArcSubscriptionEntry>();
   private arcUptimeStartMs = Date.now();
+  private clockPriority1 = 128;
+  private stateLoaded = false;
 
   private initArcChannelState() {
     this.arcDeviceName = this.config.deviceName;
@@ -513,6 +583,170 @@ class VirtualSoundcardManager {
     this.arcRxLabels = Array.from({ length: this.config.rxChannels }, (_, i) => `VSC-Rx-${i + 1}`);
     this.arcSubscriptions.clear();
     this.arcUptimeStartMs = Date.now();
+  }
+
+  /** Ridimensiona le etichette mantenendo nomi e sottoscrizioni esistenti tra riavvii/ricalcoli. */
+  private syncArcChannelState() {
+    const prevTx = this.arcTxLabels;
+    const prevRx = this.arcRxLabels;
+    this.arcDeviceName = this.config.deviceName;
+    this.arcTxLabels = Array.from(
+      { length: this.config.txChannels },
+      (_, i) => prevTx[i] ?? `VSC-Tx-${i + 1}`
+    );
+    this.arcRxLabels = Array.from(
+      { length: this.config.rxChannels },
+      (_, i) => prevRx[i] ?? `VSC-Rx-${i + 1}`
+    );
+    for (const rxId of Array.from(this.arcSubscriptions.keys())) {
+      if (rxId > this.config.rxChannels) this.arcSubscriptions.delete(rxId);
+    }
+  }
+
+  public getPersistedStatePath(): string | null {
+    try {
+      return path.join(resolveSoundcardDataDir(), 'state.json');
+    } catch {
+      return null;
+    }
+  }
+
+  private persistState(): void {
+    const file = this.getPersistedStatePath();
+    if (!file) return;
+    const payload: PersistedSoundcardState = {
+      schemaVersion: 1,
+      config: this.config,
+      wasRunning: this.running,
+      arcDeviceName: this.arcDeviceName,
+      arcTxLabels: this.arcTxLabels,
+      arcRxLabels: this.arcRxLabels,
+      arcSubscriptions: Array.from(this.arcSubscriptions.entries()).map(([rxId, sub]) => ({
+        rxId,
+        ...sub,
+      })),
+      clockPriority1: this.clockPriority1,
+    };
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8');
+      fs.renameSync(tmp, file);
+    } catch {
+      // Persistenza best-effort: un errore di scrittura non deve fermare l'audio.
+    }
+  }
+
+  /** Carica lo stato salvato e (se era in esecuzione e l'autostart non e' disabilitato) riavvia la scheda. */
+  public initialize(): Promise<VirtualSoundcardStatus> {
+    return this.runExclusive(async () => {
+      const file = this.getPersistedStatePath();
+      this.stateLoaded = true;
+      let shouldAutoStart = false;
+      if (file && fs.existsSync(file)) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<PersistedSoundcardState>;
+          const validated = validateVirtualSoundcardConfig(parsed.config);
+          if (validated.ok) {
+            this.config = validated.config;
+          }
+          this.arcDeviceName =
+            typeof parsed.arcDeviceName === 'string' && isValidDanteLabel(parsed.arcDeviceName)
+              ? parsed.arcDeviceName
+              : this.config.deviceName;
+          this.arcTxLabels = Array.from(
+            { length: this.config.txChannels },
+            (_, i) =>
+              typeof parsed.arcTxLabels?.[i] === 'string' && isValidDanteLabel(parsed.arcTxLabels[i])
+                ? parsed.arcTxLabels[i]
+                : `VSC-Tx-${i + 1}`
+          );
+          this.arcRxLabels = Array.from(
+            { length: this.config.rxChannels },
+            (_, i) =>
+              typeof parsed.arcRxLabels?.[i] === 'string' && isValidDanteLabel(parsed.arcRxLabels[i])
+                ? parsed.arcRxLabels[i]
+                : `VSC-Rx-${i + 1}`
+          );
+          this.arcSubscriptions.clear();
+          for (const sub of parsed.arcSubscriptions ?? []) {
+            if (
+              Number.isInteger(sub?.rxId) &&
+              sub.rxId >= 1 &&
+              sub.rxId <= this.config.rxChannels &&
+              isValidDanteLabel(sub.txChannelLabel) &&
+              isValidDanteLabel(sub.txDeviceName)
+            ) {
+              this.arcSubscriptions.set(sub.rxId, {
+                txChannelLabel: sub.txChannelLabel,
+                txDeviceName: sub.txDeviceName,
+              });
+            }
+          }
+          if (parsed.wasRunning === true) shouldAutoStart = true;
+          if (
+            typeof parsed.clockPriority1 === 'number' &&
+            Number.isInteger(parsed.clockPriority1) &&
+            parsed.clockPriority1 >= 0 &&
+            parsed.clockPriority1 <= 255
+          ) {
+            this.clockPriority1 = parsed.clockPriority1;
+          }
+        } catch {
+          // File corrotto: si riparte dalla configurazione di default.
+        }
+      }
+      const autoStartDisabled = process.env.VSOUNDCARD_AUTOSTART === '0';
+      if (shouldAutoStart && !autoStartDisabled) {
+        await this.startUnlocked();
+      }
+      return this.getStatus();
+    });
+  }
+
+  private buildClockState(linuxTools: LinuxAudioToolsStatus): SoundcardClockState {
+    const asio = resolveAsioSafe(this.config);
+    const ptpStackAvailable = linuxTools.ptp4l;
+    return {
+      mode: 'automatic_ptp_network',
+      ptpDomain: this.config.ptpDomain,
+      preferredLeader: asio.preferredLeader,
+      syncToExternal: asio.syncToExternal,
+      priority1: this.clockPriority1,
+      ptpStackAvailable,
+      ptpLocked: false,
+      grandmasterId: null,
+      offsetUs: null,
+      note: ptpStackAvailable
+        ? 'Clock di rete automatico (PTP IEEE 1588 BMCA): il grandmaster viene eletto dalla rete; Preferred Leader e Sync to External sono preferenze, non selezioni manuali della sorgente.'
+        : 'Clock di rete automatico (PTP IEEE 1588 BMCA) configurato, ma nessuno stack PTP (ptp4l/linuxptp) e\' attivo su questo host: la sincronizzazione hardware al grandmaster non e\' verificata.',
+    };
+  }
+
+  private buildAsioDiagnostics(linuxTools: LinuxAudioToolsStatus): AsioDiagnostics {
+    const asio = resolveAsioSafe(this.config);
+    const detectedDrivers = linuxTools.windowsAsioDrivers;
+    const driverInstalled =
+      asio.bridgeMode === 'wineasio_pipewire'
+        ? linuxTools.wineasioInstalled
+        : detectedDrivers.some((d) => d.toLowerCase() === asio.driverName.toLowerCase());
+    const notes: Record<AsioHostBridgeMode, string> = {
+      flexasio_wasapi: driverInstalled
+        ? `Driver ${asio.driverName} rilevato nel registro ASIO di Windows. Il profilo FlexASIO generato configura il driver, ma l'audio RTP inviato da questa scheda e' generato internamente (silence/sine/pink) e non viene ancora catturato/inviato realmente dal driver ASIO.`
+        : `Driver ASIO "${asio.driverName}" NON presente nel registro ASIO di Windows. Installare FlexASIO (https://github.com/dechamps/FlexASIO) oppure selezionare uno dei driver rilevati. L'audio RTP di questa scheda e' generato internamente e non passa ancora dal driver ASIO.`,
+      wineasio_pipewire: linuxTools.wineasioInstalled
+        ? "WineASIO rilevato. Il bridge audio reale verso AES67 non e' ancora implementato in questo motore."
+        : 'WineASIO non installato su questo host (su Windows usare FlexASIO / WASAPI).',
+      native_dante_vs: "Il driver ASIO nativo DanteVSC non e' incluso in questa build: nessun DLL ASIO viene installato.",
+    };
+    return {
+      bridgeMode: asio.bridgeMode,
+      driverName: asio.driverName,
+      driverInstalled,
+      detectedDrivers,
+      audioBridgeImplemented: false,
+      note: notes[asio.bridgeMode],
+    };
   }
 
   private createSilentMeters(channels: number): ChannelLevelMeter[] {
@@ -525,6 +759,15 @@ class VirtualSoundcardManager {
 
   public async getStatus(): Promise<VirtualSoundcardStatus> {
     const linuxTools = await detectLinuxAudioTools();
+    const clockState = this.buildClockState(linuxTools);
+    const asioDiagnostics = this.buildAsioDiagnostics(linuxTools);
+    const derivedWarnings: string[] = [];
+    if (this.config.asio?.enabled && !asioDiagnostics.driverInstalled) {
+      derivedWarnings.push(`ASIO: driver "${asioDiagnostics.driverName}" non rilevato su questo host.`);
+    }
+    if (!linuxTools.ptp4l) {
+      derivedWarnings.push('PTP: stack ptp4l non disponibile, clock di rete non verificato.');
+    }
     const txStats: VirtualStreamStats[] = this.txRuntimes.map((rt) => ({
       id: rt.cfg.id,
       name: rt.cfg.name,
@@ -591,36 +834,56 @@ class VirtualSoundcardManager {
       discoveredStreams: Array.from(this.discovered.values()).sort((a, b) =>
         a.sessionName.localeCompare(b.sessionName)
       ),
-      warnings: this.warnings.slice(-12),
+      warnings: [...this.warnings, ...derivedWarnings].slice(-12),
       linuxTools,
+      clockState,
+      asioDiagnostics,
+      persistedStatePath: this.getPersistedStatePath(),
+      arcChannels: {
+        deviceName: this.arcDeviceName,
+        txLabels: this.arcTxLabels.slice(),
+        rxLabels: this.arcRxLabels.slice(),
+        subscriptions: Array.from(this.arcSubscriptions.entries()).map(([rxId, sub]) => ({
+          rxId,
+          ...sub,
+        })),
+      },
     };
+  }
+
+  private async startUnlocked(): Promise<void> {
+    this.running = true;
+    this.startedAt = new Date().toISOString();
+
+    await this.startSapSocket();
+    await this.startRxStreams();
+    await this.startTxStreams();
+    if (this.config.danteArcBridge) {
+      await this.startDanteBridge();
+    }
+    this.persistState();
   }
 
   public start(config: VirtualSoundcardConfig): Promise<VirtualSoundcardStatus> {
     return this.runExclusive(async () => {
-      await this.stopUnlocked();
+      await this.stopUnlocked(false);
       this.config = config;
       this.warnings = [];
-      this.initArcChannelState();
-      this.running = true;
-      this.startedAt = new Date().toISOString();
-
-      await this.startSapSocket();
-      await this.startRxStreams();
-      await this.startTxStreams();
-      if (this.config.danteArcBridge) {
-        await this.startDanteBridge();
+      if (this.arcTxLabels.length === 0 && this.arcRxLabels.length === 0) {
+        this.initArcChannelState();
+      } else {
+        this.syncArcChannelState();
       }
-
+      await this.startUnlocked();
       return this.getStatus();
     });
   }
 
   public stop(): Promise<VirtualSoundcardStatus> {
-    return this.runExclusive(() => this.stopUnlocked());
+    return this.runExclusive(() => this.stopUnlocked(true));
   }
 
-  private async stopUnlocked(): Promise<VirtualSoundcardStatus> {
+  private async stopUnlocked(persist = true): Promise<VirtualSoundcardStatus> {
     this.running = false;
     this.startedAt = null;
 
@@ -685,30 +948,38 @@ class VirtualSoundcardManager {
       this.conmonSocket = null;
     }
 
+    if (persist) this.persistState();
     return this.getStatus();
   }
 
   public updateConfig(config: VirtualSoundcardConfig): Promise<VirtualSoundcardStatus> {
     return this.runExclusive(async () => {
-      if (this.running) {
-        await this.stopUnlocked();
-        this.config = config;
-        this.warnings = [];
-        this.initArcChannelState();
-        this.running = true;
-        this.startedAt = new Date().toISOString();
-        await this.startSapSocket();
-        await this.startRxStreams();
-        await this.startTxStreams();
-        if (this.config.danteArcBridge) {
-          await this.startDanteBridge();
-        }
-        return this.getStatus();
-      }
       this.config = config;
-      this.initArcChannelState();
+      this.warnings = [];
+      if (this.arcTxLabels.length === 0 && this.arcRxLabels.length === 0) {
+        this.initArcChannelState();
+      } else {
+        this.syncArcChannelState();
+      }
+      if (this.running) {
+        await this.stopUnlocked(false);
+        await this.startUnlocked();
+      } else {
+        this.persistState();
+      }
       return this.getStatus();
     });
+  }
+
+  /**
+   * Se il chiamante omette `asio` (es. riavvio via API o script), preserva il profilo ASIO
+   * e le preferenze clock correnti invece di riportarli ai valori di default.
+   */
+  public withPreservedClockPreferences(raw: unknown): unknown {
+    if (!raw || typeof raw !== 'object') return raw;
+    const input = raw as Record<string, unknown>;
+    if (input.asio && typeof input.asio === 'object') return raw;
+    return { ...input, asio: { ...resolveAsioSafe(this.config) } };
   }
 
   public clearDiscovered(): void {
@@ -1147,19 +1418,22 @@ class VirtualSoundcardManager {
         const hdr = decodeArcHeader(msg);
         if (!hdr.valid) return;
         let reply: Buffer | null = null;
+        const pv = hdr.protocolVersion ?? 0x27ff;
+        const ack = (status: number, payload: Buffer = Buffer.alloc(0)) =>
+          makeArcReply(hdr.sequenceId, hdr.opcode, status, payload, pv);
         switch (hdr.opcode) {
           case ARC_OPCODES.GET_DEVICE_NAME: {
             const p = Buffer.from(`${this.arcDeviceName}\0`, 'utf8');
-            reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0001, p);
+            reply = ack(0x0001, p);
             break;
           }
           case ARC_OPCODES.SET_DEVICE_NAME: {
             const next = readCString(msg, 10);
             if (isValidDanteLabel(next)) {
               this.arcDeviceName = next;
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0001);
+              reply = ack(0x0001);
             } else {
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0002);
+              reply = ack(0x0002);
             }
             break;
           }
@@ -1167,7 +1441,7 @@ class VirtualSoundcardManager {
             const p = Buffer.alloc(4);
             p.writeUInt16BE(this.arcTxLabels.length, 0);
             p.writeUInt16BE(this.arcRxLabels.length, 2);
-            reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0001, p);
+            reply = ack(0x0001, p);
             break;
           }
           case ARC_OPCODES.GET_TX_CHANNELS: {
@@ -1187,7 +1461,7 @@ class VirtualSoundcardManager {
               cursor += sb.length;
             }
             const out = Buffer.alloc(cursor);
-            out.writeUInt16BE(0x27ff, 0);
+            out.writeUInt16BE(pv, 0);
             out.writeUInt16BE(cursor, 2);
             out.writeUInt16BE(hdr.sequenceId & 0xffff, 4);
             out.writeUInt16BE(hdr.opcode & 0xffff, 6);
@@ -1236,7 +1510,7 @@ class VirtualSoundcardManager {
               entries.push({ id, lblOff, txChOff, txDevOff });
             }
             const out = Buffer.alloc(cursor);
-            out.writeUInt16BE(0x27ff, 0);
+            out.writeUInt16BE(pv, 0);
             out.writeUInt16BE(cursor, 2);
             out.writeUInt16BE(hdr.sequenceId & 0xffff, 4);
             out.writeUInt16BE(hdr.opcode & 0xffff, 6);
@@ -1259,14 +1533,14 @@ class VirtualSoundcardManager {
           }
           case ARC_OPCODES.ADD_SUBSCRIPTION: {
             if (msg.length < 16) {
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0002);
+              reply = ack(0x0002);
               break;
             }
             const rxId = msg.readUInt16BE(10);
             const chOff = msg.readUInt16BE(12);
             const devOff = msg.readUInt16BE(14);
             if (chOff < 16 || chOff >= msg.length || devOff < 16 || devOff >= msg.length) {
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0002);
+              reply = ack(0x0002);
               break;
             }
             const txChannelLabel = readCString(msg, chOff);
@@ -1278,9 +1552,9 @@ class VirtualSoundcardManager {
               isValidDanteLabel(txDeviceName)
             ) {
               this.arcSubscriptions.set(rxId, { txChannelLabel, txDeviceName });
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0001);
+              reply = ack(0x0001);
             } else {
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0002);
+              reply = ack(0x0002);
             }
             break;
           }
@@ -1288,9 +1562,9 @@ class VirtualSoundcardManager {
             const rxId = msg.length >= 12 ? msg.readUInt16BE(10) : 0;
             if (rxId >= 1 && rxId <= this.arcRxLabels.length) {
               this.arcSubscriptions.delete(rxId);
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0001);
+              reply = ack(0x0001);
             } else {
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0002);
+              reply = ack(0x0002);
             }
             break;
           }
@@ -1299,9 +1573,9 @@ class VirtualSoundcardManager {
             const label = msg.length >= 13 ? readCString(msg, 12) : '';
             if (chId >= 1 && chId <= this.arcTxLabels.length && isValidDanteLabel(label)) {
               this.arcTxLabels[chId - 1] = label;
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0001);
+              reply = ack(0x0001);
             } else {
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0002);
+              reply = ack(0x0002);
             }
             break;
           }
@@ -1310,14 +1584,48 @@ class VirtualSoundcardManager {
             const label = msg.length >= 13 ? readCString(msg, 12) : '';
             if (chId >= 1 && chId <= this.arcRxLabels.length && isValidDanteLabel(label)) {
               this.arcRxLabels[chId - 1] = label;
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0001);
+              reply = ack(0x0001);
             } else {
-              reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0002);
+              reply = ack(0x0002);
             }
             break;
           }
+          case ARC_OPCODES.SET_CLOCK_CONFIG: {
+            // Wire layout (allineato a controller danteWire.ts, backend C++ e simulatore):
+            // byte 8-9 = 0x0000/0x0001 riservati, byte 10 = flags (bit0 Preferred Leader, bit1 Sync to External),
+            // byte 11 = dominio PTP (0..127), byte 12 = priority1 (0..255), byte 13 = riservato.
+            if (msg.length < 13) {
+              reply = ack(0x0002);
+              break;
+            }
+            const flags = msg.readUInt8(10);
+            const preferredLeader = (flags & 0x0001) !== 0;
+            const syncToExternal = (flags & 0x0002) !== 0;
+            const domain = msg.readUInt8(11);
+            const priority1 = msg.readUInt8(12);
+            if (domain > 127) {
+              reply = ack(0x0002);
+              break;
+            }
+            const currentAsio = resolveAsioSafe(this.config);
+            this.config = {
+              ...this.config,
+              ptpDomain: this.config.danteArcBridge ? domain : this.config.ptpDomain,
+              asio: {
+                ...currentAsio,
+                preferredLeader,
+                syncToExternal,
+                // Il clock di rete resta sempre automatico: nessuna sorgente manuale.
+                clockSource: 'ptp_aes67',
+              },
+            };
+            this.clockPriority1 = priority1;
+            this.persistState();
+            reply = ack(0x0001);
+            break;
+          }
           default:
-            reply = makeArcReply(hdr.sequenceId, hdr.opcode, 0x0001);
+            reply = ack(0x0002);
             break;
         }
         if (reply) {
