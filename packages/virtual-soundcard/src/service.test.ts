@@ -146,6 +146,7 @@ test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persist
     'DANTE_ASIO_CONFIG',
     'VSOUNDCARD_ASIO_RENDER_PORT',
     'VSOUNDCARD_ASIO_CAPTURE_PORT',
+    'VSOUNDCARD_MDNS_PORT',
   ] as const;
   const prevEnv = new Map<string, string | undefined>();
   for (const k of envKeys) prevEnv.set(k, process.env[k]);
@@ -158,6 +159,7 @@ test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persist
   process.env.VSOUNDCARD_DATA_DIR = tmp;
   process.env.VSOUNDCARD_AUTOSTART = '0';
   process.env.DANTE_ASIO_CONFIG = bridgeFile;
+  process.env.VSOUNDCARD_MDNS_PORT = '0';
   process.env.VSOUNDCARD_ASIO_RENDER_PORT = String(base + 2);
   process.env.VSOUNDCARD_ASIO_CAPTURE_PORT = String(base + 3);
   try {
@@ -201,6 +203,8 @@ test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persist
     assert.equal(started.arcChannels?.deviceName, 'Unit-VSC');
     assert.equal(started.arcChannels?.txLabels.length, 4);
     assert.equal(started.arcChannels?.rxLabels.length, 2);
+    assert.equal(started.mdnsListening, true);
+    assert.equal(started.mdnsInstanceName, 'Unit-VSC._netaudio-arc._udp.local');
 
     // ARC GET_DEVICE_NAME must echo the request protocol version
     const nameReply = await udpExchange(arcPort, arcRequest(0x1234, ARC_OPCODES.GET_DEVICE_NAME));
@@ -281,6 +285,22 @@ test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persist
     );
     assert.equal(renameReply.readUInt16BE(8), 0x0001);
 
+    // ARC SET_DEVICE_NAME must also update the instance advertised over mDNS
+    const renameDevice = await udpExchange(
+      arcPort,
+      arcRequest(12, ARC_OPCODES.SET_DEVICE_NAME, Buffer.from('Studio-VSC\0', 'utf8'))
+    );
+    assert.equal(renameDevice.readUInt16BE(8), 0x0001);
+    const afterRename = await virtualSoundcardManager.getStatus();
+    assert.equal(afterRename.mdnsListening, true);
+    assert.equal(afterRename.mdnsInstanceName, 'Studio-VSC._netaudio-arc._udp.local');
+    assert.equal(afterRename.arcChannels?.deviceName, 'Studio-VSC');
+    const restoreName = await udpExchange(
+      arcPort,
+      arcRequest(13, ARC_OPCODES.SET_DEVICE_NAME, Buffer.from(`${'Unit-VSC'}\0`, 'utf8'))
+    );
+    assert.equal(restoreName.readUInt16BE(8), 0x0001);
+
     // Final clock preferences before the restart: PL on, External on, domain 7, priority1 128
     const finalClock = await udpExchange(
       arcPort,
@@ -290,6 +310,8 @@ test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persist
     const stopped = await virtualSoundcardManager.stop();
     assert.equal(stopped.running, false);
     assert.equal(stopped.asioDiagnostics.bridgeActive, false);
+    assert.equal(stopped.mdnsListening, false);
+    assert.equal(stopped.mdnsInstanceName, null);
     assert.equal(fs.existsSync(bridgeFile), false, 'bridge config must be removed on stop');
     const persistedFile = path.join(tmp, 'state.json');
     assert.equal(fs.existsSync(persistedFile), true);
@@ -315,6 +337,7 @@ test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persist
     const auto = await virtualSoundcardManager.initialize();
     assert.equal(auto.running, true, 'auto-start must restore a card that was running');
     assert.equal(auto.arcBridgeActive, true);
+    assert.equal(auto.mdnsListening, true);
     assert.equal(auto.config.asio?.preferredLeader, true);
     assert.equal(auto.config.asio?.syncToExternal, true);
     assert.equal(auto.clockState.ptpDomain, 7);
@@ -370,6 +393,7 @@ test('native ASIO bridge: relay DAW render -> AES67 Tx and AES67 Rx -> DAW captu
     'DANTE_ASIO_CONFIG',
     'VSOUNDCARD_ASIO_RENDER_PORT',
     'VSOUNDCARD_ASIO_CAPTURE_PORT',
+    'VSOUNDCARD_MDNS_PORT',
   ] as const;
   const prevEnv = new Map<string, string | undefined>();
   for (const k of envKeys) prevEnv.set(k, process.env[k]);
@@ -385,6 +409,7 @@ test('native ASIO bridge: relay DAW render -> AES67 Tx and AES67 Rx -> DAW captu
   process.env.VSOUNDCARD_DATA_DIR = tmp;
   process.env.VSOUNDCARD_AUTOSTART = '0';
   process.env.DANTE_ASIO_CONFIG = bridgeFile;
+  process.env.VSOUNDCARD_MDNS_PORT = '0';
   process.env.VSOUNDCARD_ASIO_RENDER_PORT = String(renderPort);
   process.env.VSOUNDCARD_ASIO_CAPTURE_PORT = String(capturePort);
 

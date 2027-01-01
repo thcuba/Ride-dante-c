@@ -17,6 +17,18 @@ Annunci periodici RFC-2974, pacchetto di cancellazione (`T=1`) inviato allo stop
 
 Espone la scheda virtuale come nodo Dante esterno che `Dante Control Linux` puo scoprire e a cui puo instradare tramite UDP reale (`Subnet Discovery` o `Connect Node IP` in `Linux Host`).
 
+### Annuncio mDNS/DNS-SD (`_netaudio-arc._udp.local`, `UDP 5353`)
+
+Quando il bridge ARC e attivo, la scheda esegue un responder mDNS incorporato (`src/mdnsResponder.ts`) sul `bindIp` configurato:
+
+- risponde alle query PTR/SRV/TXT/A (e `_services._dns-sd._udp.local`) con `PTR`, `SRV` (porta `danteArcPort`, target `<host>.local`), `TXT` (`txtvers`, `mf`, `model`, `prod_name`, `rate`, `conmon`, `version`/`router_vers`/`arcp_vers`) e `A` (indirizzo `bindIp`; omesso se il bind e wildcard `0.0.0.0`);
+- risponde in unicast alla porta sorgente del querier (necessario per il browse raw del controller Node, che ascolta su una porta effimera) e in multicast quando la query proviene da `UDP 5353`;
+- invia annunci spontanei all'avvio e periodicamente (`60 s`), aggiorna l'annuncio al cambio nome dispositivo (`SET_DEVICE_NAME`) e invia un goodbye TTL `0` allo stop;
+- un errore di bind (es. porta occupata) e non fatale: viene riportato in `warnings` e lo stato espone `mdnsListening: false`, `mdnsInstanceName: null`;
+- variabili: `VSOUNDCARD_MDNS_PORT` (porta alternativa, default `5353`), `VSOUNDCARD_APP_VERSION` (versione annunciata). Su Windows il firewall deve consentire UDP `5353` in ingresso sulla subnet locale (regola aggiunta dall'installer).
+
+Senza questo annuncio un controller remoto (es. Raspberry Pi) puo rilevare la scheda solo tramite `Subnet Discovery`/scan ARC diretto o `Connect Node IP`.
+
 ## Integrazione Linux
 
 Rilevamento automatico dell'host per `pipewire`, `pw-cli`, `pactl`, `jackd`, `aplay`, `arecord`, `ptp4l` e i moduli kernel `snd_aloop` e `ravenna_lkm`, con export e download di:
@@ -31,7 +43,7 @@ La scheda virtuale standalone offre lo stesso pulsante **Aggiorna** e gli stessi
 
 ## Rilevamento locale e Windows
 
-- **Windows 10/11 e Linux:** il controller interroga la scheda virtuale via HTTP locale (`VSOUNDCARD_URL`, default `http://127.0.0.1:3001`) oltre al probe ARC/ConMon reale; la scheda compare in *Subnet Discovery* come `local-http` anche quando multicast/mDNS non attraversano la LAN o il firewall.
+- **Windows 10/11 e Linux:** il controller interroga la scheda virtuale via HTTP locale (`VSOUNDCARD_URL`, default `http://127.0.0.1:3001`) oltre al probe ARC/ConMon reale; la scheda compare in *Subnet Discovery* come `local-http` anche quando multicast/mDNS non attraversano la LAN o il firewall. Da un altro host della LAN (es. Raspberry Pi) la scheda viene rilevata dal discovery mDNS (`discoveredVia: "mdns-raw"`) grazie al responder incorporato, purche la scheda sia in ascolto sull'indirizzo LAN (`bindIp` diverso da `127.0.0.1`) e UDP `5353` non sia bloccata.
 - **Clock automatico:** il clock e' di rete PTP (BMCA) con `mode: automatic_ptp_network`; il dominio PTP e' 0-127. Non si sceglie una sorgente manuale: si impostano solo le preferenze **Preferred Leader** e **Sync to External**, inviate dal controller con `SET_CLOCK_CONFIG` (formato wire: header 8 byte + `[0x00, 0x00, flags, domain, priority1, 0x00]`, flags@10 bit0=Preferred Leader bit1=Sync to External, domain@11, priority1@12).
 - **Onesta' del clock:** se nell'host non e' attivo uno stack PTP (`ptp4l`/linuxptp), lo stato riporta `ptpStackAvailable: false` e `ptpLocked: false`: la scheda non dichiara un lock hardware non verificato.
 - **ASIO nativo (default):** il profilo di default usa il driver del progetto `Dante Virtual Soundcard ASIO` / `native_dante_vs` (24-bit, 512 campioni). L'installer Windows include `dante_vsc_asio.dll` e lo registra con `regsvr32` (COM + `HKLM\SOFTWARE\ASIO`). I driver ASIO realmente installati sono letti dal registro: se il driver nativo non e' registrato lo stato lo segnala con le istruzioni di installazione. Alla partenza della scheda, se il driver nativo e' selezionato, parte il **bridge RTP-ASIO nativo**:

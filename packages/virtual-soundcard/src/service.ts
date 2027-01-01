@@ -73,8 +73,19 @@ import {
   isValidDanteLabel,
   resolveConMonLayout,
 } from './internal/danteWireLite.ts';
+import { MDNS_DEFAULT_VERSION, MDNS_PORT, MdnsResponder } from './mdnsResponder.ts';
 
+function resolveMdnsPortOverride(): number | undefined {
+  const raw = process.env.VSOUNDCARD_MDNS_PORT?.trim();
+  if (!raw) return undefined;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 65535 ? n : undefined;
+}
 
+function resolveMdnsVersion(): string {
+  const raw = process.env.VSOUNDCARD_APP_VERSION?.trim();
+  return raw || MDNS_DEFAULT_VERSION;
+}
 
 const METER_REFRESH_INTERVAL_MS = 25; // ~40 Hz studio meter update rate (avoids 1-4 kHz per-packet math)
 const RX_STALE_TIMEOUT_MS = 1500; // Decay RX bitrate & meters when sender stops transmitting
@@ -259,6 +270,10 @@ export interface VirtualSoundcardStatus {
   sapListening: boolean;
   arcBridgeActive: boolean;
   conmonBridgeActive: boolean;
+  /** mDNS responder (_netaudio-arc._udp.local) bound and answering queries. */
+  mdnsListening: boolean;
+  /** Instance name advertised via mDNS (e.g. `Linux-AES67-VSC._netaudio-arc._udp.local`). */
+  mdnsInstanceName: string | null;
   txStats: VirtualStreamStats[];
   rxStats: VirtualStreamStats[];
   discoveredStreams: DiscoveredAes67Stream[];
@@ -674,6 +689,7 @@ class VirtualSoundcardManager {
   private rtpTimer: NodeJS.Timeout | null = null;
   private arcSocket: dgram.Socket | null = null;
   private conmonSocket: dgram.Socket | null = null;
+  private mdnsResponder: MdnsResponder | null = null;
   private nativeBridge: NativeAsioBridge | null = null;
   private warnings: string[] = [];
   private discovered = new Map<string, DiscoveredAes67Stream>();
@@ -960,6 +976,8 @@ class VirtualSoundcardManager {
       sapListening: this.sapListening,
       arcBridgeActive: Boolean(this.arcSocket),
       conmonBridgeActive: Boolean(this.conmonSocket),
+      mdnsListening: Boolean(this.mdnsResponder?.isListening),
+      mdnsInstanceName: this.mdnsResponder?.isListening ? this.mdnsResponder.instanceFqdn : null,
       txStats,
       rxStats,
       discoveredStreams: Array.from(this.discovered.values()).sort((a, b) =>
@@ -1176,8 +1194,31 @@ class VirtualSoundcardManager {
     await this.startTxStreams();
     if (this.config.danteArcBridge) {
       await this.startDanteBridge();
+      await this.startMdnsResponder();
     }
     this.persistState();
+  }
+
+  private async startMdnsResponder(): Promise<void> {
+    if (this.mdnsResponder) return;
+    const responder = new MdnsResponder({
+      bindIp: this.config.bindIp,
+      deviceName: this.arcDeviceName,
+      arcPort: this.config.danteArcPort,
+      conmonPort: this.config.danteConmonPort,
+      sampleRate: this.config.sampleRate,
+      version: resolveMdnsVersion(),
+      port: resolveMdnsPortOverride(),
+      onWarning: (message) => {
+        this.warnings.push(message);
+        if (this.warnings.length > 12) this.warnings = this.warnings.slice(-12);
+        if (this.mdnsResponder === responder && !responder.isListening) {
+          this.mdnsResponder = null;
+        }
+      },
+    });
+    const ok = await responder.start();
+    this.mdnsResponder = ok ? responder : null;
   }
 
   public start(config: VirtualSoundcardConfig): Promise<VirtualSoundcardStatus> {
@@ -1263,6 +1304,16 @@ class VirtualSoundcardManager {
         // ignore
       }
       this.conmonSocket = null;
+    }
+
+    if (this.mdnsResponder) {
+      const responder = this.mdnsResponder;
+      this.mdnsResponder = null;
+      try {
+        await responder.close();
+      } catch {
+        // ignore
+      }
     }
 
     if (persist) this.persistState();
@@ -1772,6 +1823,7 @@ class VirtualSoundcardManager {
             const next = readCString(msg, 10);
             if (isValidDanteLabel(next)) {
               this.arcDeviceName = next;
+              this.mdnsResponder?.update({ deviceName: next });
               reply = ack(0x0001);
             } else {
               reply = ack(0x0002);

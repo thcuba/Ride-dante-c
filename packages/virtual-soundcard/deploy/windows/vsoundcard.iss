@@ -47,7 +47,7 @@ Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Crea un'icona sul Desktop"; GroupDescription: "Collegamenti:"
-Name: "firewall"; Description: "Configura regole Windows Firewall LAN (UDP 9875, 5004-5020, 4440, 8700 e TCP {#AppPort} locale)"; GroupDescription: "Rete AES67 / Dante:"
+Name: "firewall"; Description: "Configura regole Windows Firewall LAN (UDP 9875, 5004-5020, 4440, 8700, 5353 mDNS e TCP {#AppPort} locale)"; GroupDescription: "Rete AES67 / Dante:"
 Name: "autostart"; Description: "Avvia automaticamente il server locale all'accesso di Windows"; GroupDescription: "Avvio:"; Flags: unchecked
 
 [Files]
@@ -66,6 +66,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""A
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""AES67 Virtual Soundcard - AES67 RTP (UDP 5004-5020)"" dir=in action=allow protocol=UDP localport=5004-5020 profile=private,domain"; Flags: runhidden waituntilterminated; Tasks: firewall
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""AES67 Virtual Soundcard - Dante ARC (UDP 4440)"" dir=in action=allow protocol=UDP localport=4440 profile=private,domain"; Flags: runhidden waituntilterminated; Tasks: firewall
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""AES67 Virtual Soundcard - Dante ConMon (UDP 8700)"" dir=in action=allow protocol=UDP localport=8700 profile=private,domain"; Flags: runhidden waituntilterminated; Tasks: firewall
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""AES67 Virtual Soundcard - mDNS Discovery (UDP 5353)"" dir=in action=allow protocol=UDP localport=5353 remoteip=LocalSubnet profile=private,domain"; Flags: runhidden waituntilterminated; Tasks: firewall
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""AES67 Virtual Soundcard - UI (TCP {#AppPort})"" dir=in action=allow protocol=TCP localport={#AppPort} remoteip=LocalSubnet profile=private,domain"; Flags: runhidden waituntilterminated; Tasks: firewall
 
 ; Registra il driver ASIO nativo (COM in-process, CLSID + HKLM\SOFTWARE\ASIO) richiede privilegi admin (PrivilegesRequired=admin)
@@ -82,6 +83,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""AES67 Virtual Soundcard - AES67 RTP (UDP 5004-5020)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelVscRtpRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""AES67 Virtual Soundcard - Dante ARC (UDP 4440)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelVscArcRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""AES67 Virtual Soundcard - Dante ConMon (UDP 8700)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelVscConMonRule"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""AES67 Virtual Soundcard - mDNS Discovery (UDP 5353)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelVscMdnsRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""AES67 Virtual Soundcard - UI (TCP {#AppPort})"""; Flags: runhidden waituntilterminated; RunOnceId: "DelVscUiRule"
 
 [Code]

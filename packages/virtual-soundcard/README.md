@@ -63,7 +63,7 @@ The console header includes an **Aggiorna** button that checks the latest GitHub
 
 ## Windows Graphical Installer (`.exe` with Inno Setup 6)
 
-An isolated Windows 10/11 installer wizard (`deploy/windows/vsoundcard.iss`) packages the built console, backend, isolated icon, silent launcher (`launcher.ps1` + `start-vsoundcard.vbs`), the native ASIO driver (`drivers\dante_vsc_asio.dll`, built by `drivers/windows-dante-vsc/scripts/build.ps1 -SkipKernel` and registered/unregistered with `regsvr32` by the installer), and a SHA-256-verified portable **Node.js 22** runtime (`>= 22.18.0`). It installs side-by-side with **Dante Control Linux** using its own directory, `%LOCALAPPDATA%\AES67VirtualSoundcard` logs/PID path, default HTTP port (`3001`), and reversible private/domain **Windows Firewall** rules (`UDP 9875, 5004-5020, 4440, 8700` and `TCP 3001` on `LocalSubnet`).
+An isolated Windows 10/11 installer wizard (`deploy/windows/vsoundcard.iss`) packages the built console, backend, isolated icon, silent launcher (`launcher.ps1` + `start-vsoundcard.vbs`), the native ASIO driver (`drivers\dante_vsc_asio.dll`, built by `drivers/windows-dante-vsc/scripts/build.ps1 -SkipKernel` and registered/unregistered with `regsvr32` by the installer), and a SHA-256-verified portable **Node.js 22** runtime (`>= 22.18.0`). It installs side-by-side with **Dante Control Linux** using its own directory, `%LOCALAPPDATA%\AES67VirtualSoundcard` logs/PID path, default HTTP port (`3001`), and reversible private/domain **Windows Firewall** rules (`UDP 9875, 5004-5020, 4440, 8700, 5353` — the last one for mDNS discovery, scoped to `LocalSubnet` — and `TCP 3001` on `LocalSubnet`).
 
 ```powershell
 # Build UI, verify isolation, bundle portable Node.js 22, and compile the .exe installer
@@ -74,4 +74,4 @@ Output: `packages/virtual-soundcard/build-win/out/AES67VirtualSoundcard-Setup-<v
 
 ## Interoperability With Dante Control Linux
 
-This package runs completely independently from **Dante Control Linux** (neither app imports or bundles the other). When the optional Dante ARC/ConMon bridge is enabled (`UDP 4440` / `UDP 8700`), **Dante Control Linux** discovers and routes it over real UDP like any external Dante node.
+This package runs completely independently from **Dante Control Linux** (neither app imports or bundles the other). When the optional Dante ARC/ConMon bridge is enabled (`UDP 4440` / `UDP 8700`), the soundcard also runs a built-in mDNS/DNS-SD responder (`UDP 5353`) that announces `_netaudio-arc._udp.local` with `PTR`, `SRV`, `TXT` and `A` records for the configured `bindIp` and device name. **Dante Control Linux** discovers it via standard mDNS (from a remote Raspberry Pi or any LAN host), then routes audio to it over real UDP like any external Dante node. The web console shows `mDNS UDP 5353` in the interface hint and the advertised instance name in the footer; `GET /api/vsoundcard/status` exposes `mdnsListening` and `mdnsInstanceName`.

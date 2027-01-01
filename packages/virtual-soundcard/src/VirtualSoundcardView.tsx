@@ -57,6 +57,8 @@ interface VirtualSoundcardStatusPayload {
   sapListening: boolean;
   arcBridgeActive: boolean;
   conmonBridgeActive: boolean;
+  mdnsListening?: boolean;
+  mdnsInstanceName?: string | null;
   txStats: VirtualStreamStats[];
   rxStats: VirtualStreamStats[];
   discoveredStreams: DiscoveredAes67Stream[];
@@ -923,7 +925,9 @@ export function VirtualSoundcardView({
                 hint={
                   running
                     ? status?.sapListening
-                      ? `Attiva su ${config.bindIp} · SAP UDP 9875`
+                      ? status?.mdnsListening
+                        ? `Attiva su ${config.bindIp} · SAP UDP 9875 · mDNS UDP 5353`
+                        : `Attiva su ${config.bindIp} · SAP UDP 9875`
                       : `Attiva su ${config.bindIp}`
                     : `Scheda selezionata: ${config.interfaceName}`
                 }
@@ -1779,9 +1783,15 @@ export function VirtualSoundcardView({
             <div className="border-t border-slate-100 dark:border-[#212834] pt-5 text-[12.5px] text-slate-500 dark:text-slate-400 space-y-1 tabular-nums">
               <p>
                 Protocolli: AES67 (RTP L16/L24, SAP/SDP UDP 9875) · Bridge Dante ARC (UDP{' '}
-                {config.danteArcPort}) / ConMon (UDP {config.danteConmonPort}) — necessario per il
-                rilevamento dal controller
+                {config.danteArcPort}) / ConMon (UDP {config.danteConmonPort}) · Annuncio mDNS{' '}
+                <span className="font-mono">_netaudio-arc._udp.local</span> (UDP 5353) — necessario
+                per il rilevamento dal controller
               </p>
+              {running && status?.mdnsInstanceName && (
+                <p>
+                  Annuncio mDNS: <span className="font-mono">{status.mdnsInstanceName}</span>
+                </p>
+              )}
               {status?.persistedStatePath && (
                 <p>
                   Stato persistito: <span className="font-mono">{status.persistedStatePath}</span>
