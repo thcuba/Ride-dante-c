@@ -93,15 +93,16 @@ function resolveBridgePort(envKey: string, fallback: number): number {
 
 /** Coda PCM interleaved a canali fissi: assorbe i blocchi della DAW e li consuma al ritmo del flusso Tx. */
 class PcmQueue {
+  private readonly channels: number;
+  private readonly capacityFrames: number;
   private readonly buf: Float32Array;
   private readFrame = 0;
   private writeFrame = 0;
   private count = 0;
 
-  constructor(
-    private readonly channels: number,
-    private readonly capacityFrames: number
-  ) {
+  constructor(channels: number, capacityFrames: number) {
+    this.channels = channels;
+    this.capacityFrames = capacityFrames;
     this.buf = new Float32Array(Math.max(1, channels) * capacityFrames);
   }
 
