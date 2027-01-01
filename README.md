@@ -1,6 +1,8 @@
 # Dante Control Linux
 
-Interfaccia web e backend Node.js/Linux ispirati a **Dante Controller**, pensati per configurare e diagnosticare reti audio **Dante** (ARC `UDP 4440`, ConMon `UDP 8700`, mDNS/DNS-SD `UDP 5353`). Il repository include anche un backend **C++20** (`cpp/`) basato sugli stessi 10 moduli open source elencati da Audinate per **CLI Dante Activator (Linux x86_64)** e un modulo indipendente **AES67 Virtual Soundcard** (`packages/virtual-soundcard/`, porta `3001`) che interopera con il controller via UDP reale (`ARC` / `ConMon`) quando il bridge e abilitato.
+Interfaccia web e backend Node.js/Linux per scoprire, diagnosticare e configurare reti audio **Dante** tramite ARC (`UDP 4440`), ConMon (`UDP 8700`) e mDNS/DNS-SD (`UDP 5353`). Il repository include anche un backend **C++20** (`cpp/`) basato sui 10 moduli open source elencati da Audinate per **CLI Dante Activator (Linux x86_64)** e un pacchetto autonomo **AES67 Virtual Soundcard** (`packages/virtual-soundcard/`, porta `3001`) con engine RTP e bridge opzionale per ARC/ConMon.
+
+> **Ambito e stato:** la parte Node.js e la scheda virtuale sono una base sperimentale, non un controller o una scheda virtuale certificati da Audinate. La libreria `netaudioProtocol` decodifica e valida flussi e buste native, ma non sostituisce un'implementazione ufficiale delle API Dante. Il modulo Windows in `drivers/windows-dante-vsc/` e' separato dalla scheda virtuale TypeScript: la DLL ASIO 2.3 ha trasporto loopback/RTP, mentre il driver WDM/PortCls e' attualmente in correzione e non deve essere considerato operativo fino a nuova verifica.
 
 ## Avvio rapido
 
@@ -18,12 +20,24 @@ Installazione automatica Linux: `bash scripts/install-linux-deps.sh --dry-run` p
 
 ## Funzionalita principali
 
-- **Controllo rete Dante:** matrice di routing Tx -> Rx con patch diagonale, filtri, indicatori di stato (`Connected`, `Multicast`, sample rate mismatch, flow limit, device lock), livelli dBFS live e protezione dal self-routing; stato clock PTPv2/BMCA (Preferred Leader, Sync to External, offset/jitter in us, ppm, contatore GM changes); gestione dispositivo completa (nome, etichette canali, sample rate 44.1-192 kHz, PCM16/24/32, latenza 0.15-5.0 ms, AES67 multicast, ridondanza, Device Lock con PIN a 4 cifre); stato rete con banda stimata, link 100M/1G/10G e contatori Rx/CRC/Drop da ConMon; log eventi; **Linux Host** con Packet Inspector (probe ARC, sync, query mDNS raw, dump esadecimali) e preset XML.
+- **Controllo rete Dante:** matrice di routing Tx -> Rx, patch diagonale, filtri, indicatori di stato, protezione dal self-routing e sintesi delle coppie Tx/Rx; vista clock PTPv2/BMCA con preferenze e telemetria; modali di configurazione per nome dispositivo, etichette canale, rate, latenza e opzioni Device/AES67 disponibili; stato rete con banda stimata e contatori ConMon; log eventi; **Linux Host** con Packet Inspector, probe ARC, query mDNS raw, dump esadecimali e preset XML.
 - **Affidabilita:** scheduler per dispositivo con priorita (`src/server/deviceRequestQueue.ts`), hub `/ws/live` con heartbeat e polling telemetria single-flight, separazione tra riepilogo telemetria e log eventi.
 - **Libreria protocolli nativa (`src/utils/netaudioProtocol.ts`):** profili ARC, capacita, validazione buste ARC/ConMon, parser di flussi TX/RX (anche video segmentati), heartbeat e macchina a stati `FlowInventory`. Solo decodifica/validazione/pianificazione: non invia comandi nativi all'hardware e non sostituisce il dialetto di loopback locale. Vedi [`docs/PROTOCOL_LAYOUTS.md`](docs/PROTOCOL_LAYOUTS.md).
 - **AES67 Virtual Soundcard standalone:** engine RTP RFC-3550 (`L24`/`L16`, 48/96 kHz), annunci SAP/SDP (porta 9875), bridge ARC/ConMon opzionale, rilevamento integrazione Linux (`PipeWire`, RAVENNA ALSA, `ptp4l`) con export configurazioni.
 - **Aggiornamenti in-app:** pulsante **Aggiorna** via GitHub Releases con verifica SHA-256 e installazione per piattaforma.
 - **Sicurezza:** allowlist opcode ARC, validazione parametri, destinazioni di rete ristrette a LAN privata/link-local/loopback e multicast `239.x.x.x`, nessuna esecuzione via shell string.
+
+## Stato delle funzionalita
+
+| Area | Stato |
+| --- | --- |
+| Controller web Node.js/React | Implementato come console locale, con test unitari, lint e build di produzione |
+| Discovery e telemetria ARC/ConMon/mDNS | Implementati tramite UDP locale e parsing; alcuni dispositivi possono esporre dialetti o firmware non supportati |
+| Libreria `netaudioProtocol` | Implementa decodifica, validazione e pianificazione; non invia comandi native a hardware esterno |
+| Backend C++20 | Compila i 10 moduli pinned ed espone la CLI; le funzioni hardware dipendono dal supporto reale del sistema |
+| AES67 Virtual Soundcard | Engine RTP/SAP reale e bridge ARC/ConMon opzionale; le configurazioni ASIO sono esportate ma l'instradamento verso un driver ASIO del DAW non e' incluso |
+| DLL ASIO Windows | DLL ASIO 2.3 con backend loopback o RTP unicast; testata in host simulato, non su un sistema reale |
+| Driver WDM/PortCls | Correzione in corso; build, firma, installazione e test runtime richiedono verifica prima di dichiararlo operativo |
 
 ## Documentazione
 
@@ -58,4 +72,4 @@ Pull requests are welcome. One fix or one feature per PR.
 
 Su Windows 10/11 controller e scheda virtuale AES67 funzionano side-by-side: il controller trova la scheda tramite HTTP locale (`127.0.0.1:3001`) e bridge ARC/ConMon UDP reale. Il clock e' automatico PTP di rete con preferenze *Preferred Leader* / *Sync to External*. Il driver ASIO (consigliato FlexASIO) va installato separatamente: l'audio RTP della scheda e' generato internamente e questa build non lo instrada in alcun driver ASIO. Dettagli in [docs/VIRTUAL_SOUNDCARD.md](docs/VIRTUAL_SOUNDCARD.md).
 
-In piu', in [`drivers/windows-dante-vsc/`](drivers/windows-dante-vsc/README.md) e' disponibile un **modulo esterno sperimentale** per Windows: una DLL ASIO 2.3 nativa in user mode (`dante_vsc_asio.dll`, backend `loopback`, `aes67` RTP unicast L16/L24 o `dante` media nativo unicast S16/S24/S32 con keepalive, canali e tassi configurabili via variabili `DANTE_ASIO_*`) e un driver kernel WDM/PortCls WaveRT minimale (`dante_vsc_wdm.sys` + INF) per endpoint render/capture. Il modulo e' separato dall'engine TypeScript della scheda virtuale, il driver WDM non e' firmato, non e' stato provato a runtime e per ora il suo endpoint e' silenzioso (non collegato al trasporto di rete).
+In piu', in [`drivers/windows-dante-vsc/`](drivers/windows-dante-vsc/README.md) e' disponibile un **modulo esterno sperimentale** per Windows: una DLL ASIO 2.3 nativa in user mode (`dante_vsc_asio.dll`, backend `loopback`, `aes67` RTP unicast L16/L24 o `dante` media nativo unicast S16/S24/S32 con keepalive, canali e tassi configurabili tramite variabili `DANTE_ASIO_*`) e un driver kernel WDM/PortCls WaveRT minimo (`dante_vsc_wdm.sys` + INF) per endpoint render/capture. Il modulo e' separato dall'engine TypeScript della scheda virtuale. La DLL viene coperta da test automatici; il driver WDM e' **in correzione** e resta non dichiarato operativo finche' build, firma, installazione e test runtime non saranno verificati su Windows reale. L'endpoint WDM per ora e' silenzioso (non collegato al trasporto di rete).
