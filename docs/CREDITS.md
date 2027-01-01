@@ -39,3 +39,13 @@ Per completezza, questi elementi presenti in `netaudio-core` non sono ancora sta
 ## Moduli nativi C++20
 
 Le licenze dei 10 moduli nativi CLI Dante Activator (Linux x86_64) sono in [`cpp/THIRD_PARTY_NOTICES.md`](../cpp/THIRD_PARTY_NOTICES.md). L'elenco dei moduli deriva dalla pagina di licenze open source pubblicata da Audinate per il profilo CLI Dante Activator.
+
+## Modulo esterno Windows ASIO 2.3 / WDM (`drivers/windows-dante-vsc/`)
+
+Fonti studiate come riferimento, senza copiare codice:
+
+- **[`teodly/inferno`](https://github.com/teodly/inferno)** (mirror non ufficiale di Inferno, implementazione Dante/AoIP in Rust): studiato per capire struttura di un nodo Dante (flussi, canali, clock), ma e' codice con licenza copyleft e orientato a Linux; nessuna riga e' stata riutilizzata nel modulo Windows. Il protocollo nativo Dante/ARC non e' implementato nel modulo: il backend di rete parla solo RTP UDP non compresso in formato AES67-like (payload type 96, L16/L24 big-endian, porta 5004).
+- **[`bondagit/aes67-linux-daemon`](https://github.com/bondagit/aes67-linux-daemon)** (C, GPL): e' scritto in C ma e' un demone Linux con driver ALSA RAVENNA nel kernel, comunicazione netlink e WebUI/REST; non e' portabile ne' riutilizzabile in un driver WDM Windows. Usato solo come riferimento concettuale per l'idea di separare trasporto RTP, clock e configurazione.
+- **Steinberg ASIO SDK 2.3.x**: l'header `drivers/windows-dante-vsc/include/asio_abi.h` e' stato riscritto da zero sulla base del layout binario pubblico dell'interfaccia `IASIO` (namespace `dante_asio_abi`, `static_assert` sui `sizeof`). L'SDK non e' committato nel repository e non e' necessario per la build.
+- **Esempi Microsoft `sysvad` / `simpleaudiosample`** (licenza MS-PL): usati solo come riferimento strutturale per il pattern PortCls/KMDF (adattatore, miniport WaveRT, topologia, installazione dei sottodispositivi). Nessun file e' stato copiato: il sorgente `src/wdm/dante_vsc_wdm.cpp` e' originale.
+- **WDK NuGet x64 10.0.26100.6584**: usato solo come toolchain di compilazione locale, non committato.

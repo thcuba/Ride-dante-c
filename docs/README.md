@@ -23,6 +23,7 @@ Oltre a questa cartella, i moduli mantengono la propria documentazione dedicata:
 
 - Backend C++20: [`cpp/README.md`](../cpp/README.md) e [`cpp/THIRD_PARTY_NOTICES.md`](../cpp/THIRD_PARTY_NOTICES.md)
 - Scheda virtuale AES67: [`packages/virtual-soundcard/README.md`](../packages/virtual-soundcard/README.md)
+- Modulo esterno Windows ASIO 2.3 + WDM/PortCls (sperimentale): [`drivers/windows-dante-vsc/README.md`](../drivers/windows-dante-vsc/README.md) e [`ARCHITETTURA.md`](../drivers/windows-dante-vsc/docs/ARCHITETTURA.md)
 
 ## Nota sugli argomenti
 

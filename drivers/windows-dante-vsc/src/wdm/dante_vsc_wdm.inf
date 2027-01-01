@@ -1,0 +1,149 @@
+; Dante Virtual Soundcard - WDM/PortCls WaveRT virtual audio adapter (clean-room).
+;
+; Root-enumerated software device exposing one render and one capture endpoint.
+; $ARCH$ and $KMDFVERSION$ are resolved by stampinf / makeinf.
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = MEDIA
+Provider    = %ProviderName%
+ClassGUID   = {4d36e96c-e325-11ce-bfc1-08002be10318}
+DriverVer   = 01/01/2026,1.0.0.0
+CatalogFile = dante_vsc_wdm.cat
+PnpLockDown = 1
+
+[SourceDisksNames]
+222 = "Dante VSC WDM Driver Disk",,222
+
+[SourceDisksFiles]
+dante_vsc_wdm.sys = 222
+
+[DestinationDirs]
+DanteVSC_SA.CopyList = 13
+
+[Manufacturer]
+%MfgName% = DanteVSC, NT$ARCH$.10.0...22000
+
+[DanteVSC.NT$ARCH$.10.0...22000]
+%DanteVSC_SA.DeviceDesc% = DanteVSC_SA, ROOT\DanteVirtualSoundcard
+
+; ---------------------------------------------------------------------------
+; Installation section
+; ---------------------------------------------------------------------------
+
+[DanteVSC_SA.NT]
+Include   = ks.inf, wdmaudio.inf
+Needs     = KS.Registration, WDMAUDIO.Registration
+CopyFiles = DanteVSC_SA.CopyList
+AddReg    = DanteVSC_SA.AddReg
+
+[DanteVSC_SA.NT.Interfaces]
+AddInterface = %KSCATEGORY_AUDIO%, %KSNAME_WaveSpeaker%, DanteVSC.I.WaveSpeaker
+AddInterface = %KSCATEGORY_RENDER%, %KSNAME_WaveSpeaker%, DanteVSC.I.WaveSpeaker
+AddInterface = %KSCATEGORY_REALTIME%, %KSNAME_WaveSpeaker%, DanteVSC.I.WaveSpeaker
+AddInterface = %KSCATEGORY_AUDIO%, %KSNAME_TopologySpeaker%, DanteVSC.I.TopologySpeaker
+AddInterface = %KSCATEGORY_TOPOLOGY%, %KSNAME_TopologySpeaker%, DanteVSC.I.TopologySpeaker
+AddInterface = %KSCATEGORY_AUDIO%, %KSNAME_WaveMic%, DanteVSC.I.WaveMic
+AddInterface = %KSCATEGORY_CAPTURE%, %KSNAME_WaveMic%, DanteVSC.I.WaveMic
+AddInterface = %KSCATEGORY_REALTIME%, %KSNAME_WaveMic%, DanteVSC.I.WaveMic
+AddInterface = %KSCATEGORY_AUDIO%, %KSNAME_TopologyMic%, DanteVSC.I.TopologyMic
+AddInterface = %KSCATEGORY_TOPOLOGY%, %KSNAME_TopologyMic%, DanteVSC.I.TopologyMic
+
+[DanteVSC_SA.NT.Services]
+AddService = DanteVSC, 0x00000002, DanteVSC_Service_Inst
+
+[DanteVSC_Service_Inst]
+DisplayName    = %SvcDesc%
+ServiceType    = 1
+StartType      = 3
+ErrorControl   = 1
+ServiceBinary  = %13%\dante_vsc_wdm.sys
+
+[DanteVSC_SA.NT.HW]
+AddReg = DanteVSC_HW.AddReg
+
+[DanteVSC_HW.AddReg]
+HKR,,DeviceType,0x10001,0x0000001D
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GRGWGX;;;BA)(A;;GRGWGX;;;WD)(A;;GRGWGX;;;RC)"
+
+[DanteVSC_SA.NT.Wdf]
+KmdfService = DanteVSC, DanteVSC_WdfSect
+
+[DanteVSC_WdfSect]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[DanteVSC_SA.CopyList]
+dante_vsc_wdm.sys
+
+[DanteVSC_SA.AddReg]
+HKR,,AssociatedFilters,,"wdmaud,swmidi,redbook"
+HKR,,Driver,,dante_vsc_wdm.sys
+HKR,Drivers,SubClasses,,"wave,midi,mixer"
+HKR,Drivers\wave\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\midi\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\mixer\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\wave\wdmaud.drv,Description,,%DeviceDesc%
+HKR,Drivers\mixer\wdmaud.drv,Description,,%DeviceDesc%
+
+; ---------------------------------------------------------------------------
+; Subdevice interface property sections
+; ---------------------------------------------------------------------------
+
+[DanteVSC.I.WaveSpeaker]
+AddReg = DanteVSC.I.WaveSpeaker.AddReg
+[DanteVSC.I.WaveSpeaker.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%DanteVSC.WaveSpeaker.szPname%
+
+[DanteVSC.I.TopologySpeaker]
+AddReg = DanteVSC.I.TopologySpeaker.AddReg
+[DanteVSC.I.TopologySpeaker.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%DanteVSC.TopologySpeaker.szPname%
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+
+[DanteVSC.I.WaveMic]
+AddReg = DanteVSC.I.WaveMic.AddReg
+[DanteVSC.I.WaveMic.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%DanteVSC.WaveMic.szPname%
+
+[DanteVSC.I.TopologyMic]
+AddReg = DanteVSC.I.TopologyMic.AddReg
+[DanteVSC.I.TopologyMic.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%DanteVSC.TopologyMic.szPname%
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+
+; ---------------------------------------------------------------------------
+; Localizable strings and well-known GUIDs
+; ---------------------------------------------------------------------------
+
+[Strings]
+ProviderName = "Ride-dante-c"
+MfgName      = "Ride-dante-c"
+DeviceDesc   = "Dante Virtual Soundcard (WDM)"
+DanteVSC_SA.DeviceDesc  = "Dante Virtual Soundcard (WDM)"
+SvcDesc      = "Dante Virtual Soundcard WDM Audio Driver"
+
+DanteVSC.WaveSpeaker.szPname     = "Dante Virtual Soundcard (Render)"
+DanteVSC.TopologySpeaker.szPname = "Dante Virtual Soundcard Topology (Render)"
+DanteVSC.WaveMic.szPname         = "Dante Virtual Soundcard (Capture)"
+DanteVSC.TopologyMic.szPname     = "Dante Virtual Soundcard Topology (Capture)"
+
+KSNAME_WaveSpeaker     = "WaveSpeaker"
+KSNAME_TopologySpeaker = "TopologySpeaker"
+KSNAME_WaveMic         = "WaveMic"
+KSNAME_TopologyMic     = "TopologyMic"
+
+Proxy.CLSID           = "{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
+KSCATEGORY_AUDIO      = "{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
+KSCATEGORY_RENDER     = "{65E8773E-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_CAPTURE    = "{65E8773D-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_REALTIME   = "{EB115FFC-10C8-4964-831D-6DCB02E6F23F}"
+KSCATEGORY_TOPOLOGY   = "{DDA54A40-1E4C-11D1-A050-405705C10000}"
+KSNODETYPE_ANY        = "{00000000-0000-0000-0000-000000000000}"
+PKEY_AudioEndpoint_Association = "{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},2"
+PKEY_AudioEndpoint_Supports_EventDriven_Mode = "{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},7"

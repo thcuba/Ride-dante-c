@@ -44,6 +44,7 @@ Tutta la documentazione estesa e in [`docs/`](docs/README.md):
 | [`docs/CREDITS.md`](docs/CREDITS.md) | Crediti, licenze e provenienza delle idee esterne |
 | [`cpp/README.md`](cpp/README.md) | Build e API del backend C++20 |
 | [`packages/virtual-soundcard/README.md`](packages/virtual-soundcard/README.md) | Documentazione di modulo della scheda virtuale |
+| [`drivers/windows-dante-vsc/README.md`](drivers/windows-dante-vsc/README.md) | Modulo esterno Windows ASIO 2.3 + driver WDM/PortCls WaveRT (sperimentale) |
 
 ## Crediti
 
@@ -55,4 +56,6 @@ Pull requests are welcome. One fix or one feature per PR.
 
 ## Windows e scheda virtuale AES67
 
-Su Windows 10/11 controller e scheda virtuale AES67 funzionano side-by-side: il controller trova la scheda tramite HTTP locale (`127.0.0.1:3001`) e bridge ARC/ConMon UDP reale. Il clock e' automatico PTP di rete con preferenze *Preferred Leader* / *Sync to External*. Il driver ASIO (consigliato FlexASIO) va installato separatamente: questa build non include una DLL ASIO nativa e l'audio RTP della scheda e' generato internamente. Dettagli in [docs/VIRTUAL_SOUNDCARD.md](docs/VIRTUAL_SOUNDCARD.md).
+Su Windows 10/11 controller e scheda virtuale AES67 funzionano side-by-side: il controller trova la scheda tramite HTTP locale (`127.0.0.1:3001`) e bridge ARC/ConMon UDP reale. Il clock e' automatico PTP di rete con preferenze *Preferred Leader* / *Sync to External*. Il driver ASIO (consigliato FlexASIO) va installato separatamente: l'audio RTP della scheda e' generato internamente e questa build non lo instrada in alcun driver ASIO. Dettagli in [docs/VIRTUAL_SOUNDCARD.md](docs/VIRTUAL_SOUNDCARD.md).
+
+In piu', in [`drivers/windows-dante-vsc/`](drivers/windows-dante-vsc/README.md) e' disponibile un **modulo esterno sperimentale** per Windows: una DLL ASIO 2.3 nativa in user mode (`dante_vsc_asio.dll`, backend `loopback` o `aes67` RTP unicast L16/L24, canali e tassi configurabili via variabili `DANTE_ASIO_*`) e un driver kernel WDM/PortCls WaveRT minimale (`dante_vsc_wdm.sys` + INF) per endpoint render/capture. Il modulo e' separato dall'engine TypeScript della scheda virtuale, il driver WDM non e' firmato, non e' stato provato a runtime e per ora il suo endpoint e' silenzioso (non collegato al trasporto di rete).
