@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -23,6 +24,73 @@ static int g_failures = 0;
         }                                                                \
     } while (0)
 
+static long sample_bytes(ASIOSampleType type) {
+    switch (type) {
+    case ASIOSTInt16LSB: return 2;
+    case ASIOSTInt24LSB: return 3;
+    case ASIOSTInt32LSB:
+    case ASIOSTFloat32LSB: return 4;
+    default: return 0;
+    }
+}
+
+// Writes/reads a sample in the layout the driver declared via getChannelInfo().type.
+// A host that ignored the declared format and always used 4-byte floats would overflow
+// the buffer when the bridge config selects 16/24-bit PCM.
+static void write_sample(ASIOSampleType type, void* buffer, long frame, float value) {
+    uint8_t* dst = static_cast<uint8_t*>(buffer) + static_cast<size_t>(frame) * static_cast<size_t>(sample_bytes(type));
+    switch (type) {
+    case ASIOSTInt16LSB: {
+        int16_t v = static_cast<int16_t>(std::lround(static_cast<double>(value) * 32768.0));
+        std::memcpy(dst, &v, sizeof(v));
+        break;
+    }
+    case ASIOSTInt24LSB: {
+        int32_t v = static_cast<int32_t>(std::lround(static_cast<double>(value) * 8388608.0));
+        dst[0] = static_cast<uint8_t>(v & 0xff);
+        dst[1] = static_cast<uint8_t>((v >> 8) & 0xff);
+        dst[2] = static_cast<uint8_t>((v >> 16) & 0xff);
+        break;
+    }
+    case ASIOSTInt32LSB: {
+        int32_t v = static_cast<int32_t>(std::lround(static_cast<double>(value) * 2147483648.0));
+        std::memcpy(dst, &v, sizeof(v));
+        break;
+    }
+    case ASIOSTFloat32LSB:
+        std::memcpy(dst, &value, sizeof(value));
+        break;
+    default: break;
+    }
+}
+
+static float read_sample(ASIOSampleType type, const void* buffer, long frame) {
+    const uint8_t* src = static_cast<const uint8_t*>(buffer) + static_cast<size_t>(frame) * static_cast<size_t>(sample_bytes(type));
+    switch (type) {
+    case ASIOSTInt16LSB: {
+        int16_t v = 0;
+        std::memcpy(&v, src, sizeof(v));
+        return static_cast<float>(v) / 32768.0f;
+    }
+    case ASIOSTInt24LSB: {
+        int32_t v = static_cast<int32_t>(src[0]) | (static_cast<int32_t>(src[1]) << 8) |
+                    (static_cast<int32_t>(static_cast<int8_t>(src[2])) << 16);
+        return static_cast<float>(v) / 8388608.0f;
+    }
+    case ASIOSTInt32LSB: {
+        int32_t v = 0;
+        std::memcpy(&v, src, sizeof(v));
+        return static_cast<float>(static_cast<double>(v) / 2147483648.0);
+    }
+    case ASIOSTFloat32LSB: {
+        float v = 0.0f;
+        std::memcpy(&v, src, sizeof(v));
+        return v;
+    }
+    default: return 0.0f;
+    }
+}
+
 struct Session {
     std::atomic<int> switches{0};
     std::atomic<int> bad_index{0};
@@ -30,8 +98,9 @@ struct Session {
     std::atomic<int> saw_signal{0};
     std::atomic<int> time_info_calls{0};
     std::atomic<int> direct_or_bad_flags{0};
+    std::atomic<int> unsupported_format{0};
     long buffer_size = 0;
-    int sample_bytes = 4;
+    ASIOSampleType sample_type = ASIOSTInt32LSB;
     ASIOBufferInfo* infos = nullptr;
     long num_channels = 0;
     long channels_expected = 2;
@@ -43,19 +112,20 @@ static void DANTE_ASIO_CALL on_buffer_switch(long index, ASIOBool) {
     Session* s = g_session;
     ++s->switches;
     if (index != 0 && index != 1) ++s->bad_index;
-    // Render: ramp so the loopback echo is distinguishable from silence.
+    if (sample_bytes(s->sample_type) == 0) {
+        ++s->unsupported_format;
+        return;
+    }
     for (long c = 0; c < s->num_channels; ++c) {
         ASIOBufferInfo& bi = s->infos[c];
         if (bi.isInput) continue;
-        float* out = static_cast<float*>(bi.buffers[index]);
-        for (long f = 0; f < s->buffer_size; ++f) out[f] = 0.25f;
+        for (long f = 0; f < s->buffer_size; ++f) write_sample(s->sample_type, bi.buffers[index], f, 0.25f);
     }
     for (long c = 0; c < s->num_channels; ++c) {
         ASIOBufferInfo& bi = s->infos[c];
         if (!bi.isInput) continue;
-        const float* in = static_cast<const float*>(bi.buffers[index]);
         for (long f = 0; f < s->buffer_size; ++f) {
-            if (std::fabs(in[f]) > 0.2f) { s->saw_signal = 1; break; }
+            if (std::fabs(read_sample(s->sample_type, bi.buffers[index], f)) > 0.2f) { s->saw_signal = 1; break; }
         }
     }
     (void)s->channels_expected;
@@ -158,8 +228,9 @@ int main(int argc, char** argv) {
     info.isInput = ASIOTrue;
     info.channel = 15;
     CHECK(drv->getChannelInfo(&info) == ASE_OK);
-    CHECK(info.type == ASIOSTInt32LSB && info.channelGroup == 0 && info.isActive == ASIOFalse);
+    CHECK(sample_bytes(info.type) > 0 && info.channelGroup == 0 && info.isActive == ASIOFalse);
     CHECK(std::strstr(info.name, "16") != nullptr);
+    const ASIOSampleType driver_format = info.type;
     info.channel = 16;
     CHECK(drv->getChannelInfo(&info) == ASE_InvalidParameter);
 
@@ -214,7 +285,7 @@ int main(int argc, char** argv) {
         CHECK(drv->getChannelInfo(&info) == ASE_OK && info.isActive == ASIOFalse);
     for (int i = 0; i < 4; ++i) {
         CHECK(infos[i].buffers[0] != nullptr && infos[i].buffers[1] != nullptr);
-        CHECK(infos[i].buffers[1] == static_cast<uint8_t*>(infos[i].buffers[0]) + 128 * 4);
+        CHECK(infos[i].buffers[1] == static_cast<uint8_t*>(infos[i].buffers[0]) + 128 * sample_bytes(driver_format));
         CHECK((reinterpret_cast<uintptr_t>(infos[i].buffers[0]) % 64) == 0);
     }
     CHECK(drv->createBuffers(infos, 4, 128, &cbs) == ASE_InvalidMode); // already prepared
@@ -227,6 +298,7 @@ int main(int argc, char** argv) {
 
     Session session;
     session.buffer_size = 128;
+    session.sample_type = driver_format;
     session.infos = infos;
     session.num_channels = 4;
     g_session = &session;
@@ -242,6 +314,7 @@ int main(int argc, char** argv) {
     CHECK(session.non_block_position.load() == 0);
     CHECK(session.direct_or_bad_flags.load() == 0);
     CHECK(session.time_info_calls.load() >= 40);
+    CHECK(session.unsupported_format.load() == 0);
     CHECK(session.saw_signal.load() == 1); // loopback echo of our 0.25 render level
 
     ASIOSamples sp{}; ASIOTimeStamp ts{};

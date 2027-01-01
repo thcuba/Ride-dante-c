@@ -14,6 +14,7 @@
     "check:vsoundcard": "node packages/virtual-soundcard/scripts/check-isolation.mjs",
     "start": "node server.ts",
     "start:vsoundcard": "node packages/virtual-soundcard/src/standaloneServer.ts",
+    "test": "tsx --test src/utils/danteEngine.test.ts src/utils/danteProtocol.test.ts src/utils/netaudioProtocol.test.ts src/utils/liveWsFeed.test.ts src/server/deviceRequestQueue.test.ts src/server/platform.test.ts src/server/update.test.ts src/utils/subnetScanner.test.ts",
     "test:e2e": "node scripts/e2e-integration.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
