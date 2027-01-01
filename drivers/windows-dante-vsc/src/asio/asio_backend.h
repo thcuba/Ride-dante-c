@@ -1,5 +1,8 @@
-// ASIO transport backends. The default "loopback" backend echoes rendered audio to capture;
-// the "aes67" backend sends/receives uncompressed AES67/RTP (L16 or L24) over UDP.
+// ASIO transport backends:
+//  - "loopback": echoes rendered audio to capture (default, used by tests);
+//  - "aes67":    generic AES67/RTP (L16 or L24, payload type 96) over UDP;
+//  - "dante":    native Dante media framing (9-byte header + big-endian S16/S24/S32, UDP 4321)
+//                with timestamp-paced packet emission and reverse-keepalive handling.
 #pragma once
 
 #include "../core/audio_core.h"
@@ -19,6 +22,9 @@ struct BackendConfig {
     uint16_t rx_port = aes67::kDefaultRtpPort;
     aes67::PayloadEncoding payload = aes67::PayloadEncoding::L24;
     uint32_t ssrc = 1;
+    // Native Dante media parameters (used by the "dante" backend only).
+    dante::MediaEncoding media_encoding = dante::MediaEncoding::S24;
+    uint16_t dante_fpp = dante::kFppDefault;
 };
 
 class AudioBackend {
@@ -36,7 +42,9 @@ public:
 
 std::unique_ptr<AudioBackend> create_loopback_backend();
 std::unique_ptr<AudioBackend> create_aes67_backend();
-// Reads DANTE_ASIO_* environment variables into `cfg`; returns backend kind ("loopback" or "aes67").
+std::unique_ptr<AudioBackend> create_dante_backend();
+// Reads DANTE_ASIO_* environment variables into `cfg`; returns backend kind ("loopback",
+// "aes67" or "dante"). Per-kind defaults (ports, payload, fpp) are applied before overrides.
 std::string backend_config_from_env(BackendConfig& cfg, std::string& error);
 
 } // namespace dante_vsc

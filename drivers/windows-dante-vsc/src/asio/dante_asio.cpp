@@ -133,8 +133,8 @@ public:
         if (!error.empty()) return set_error_locked(error, ASE_HWMalfunction);
         std::unique_ptr<dante_vsc::AudioBackend> backend;
         if (kind == "loopback") backend = dante_vsc::create_loopback_backend();
+        else if (kind == "dante") backend = dante_vsc::create_dante_backend();
         else backend = dante_vsc::create_aes67_backend();
-        if (!cfg.tx_port) cfg.tx_port = 5004;
         if (!backend->start(cfg, error)) return set_error_locked(error, ASE_HWMalfunction);
 
         backend_ = std::move(backend);
@@ -217,7 +217,7 @@ public:
         clocks[0].associatedChannel = -1;
         clocks[0].associatedGroup = -1;
         clocks[0].isCurrentSource = ASIOTrue;
-        copy_name(clocks[0].name, sizeof(clocks[0].name), "Dante internal / PTP-disciplined clock");
+        copy_name(clocks[0].name, sizeof(clocks[0].name), "Dante internal (host timer)");
         *numSources = available;
         return ASE_OK;
     }
