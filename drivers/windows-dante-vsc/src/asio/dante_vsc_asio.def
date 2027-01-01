@@ -1,0 +1,7 @@
+LIBRARY dante_vsc_asio
+EXPORTS
+    DllMain
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
+    DllRegisterServer PRIVATE
+    DllUnregisterServer PRIVATE

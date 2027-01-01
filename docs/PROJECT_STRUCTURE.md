@@ -12,6 +12,15 @@ scripts/
   build-windows-installer.ps1          # Packaging + compilazione Inno Setup per Windows
 docs/                                  # Documentazione estesa (indice in docs/README.md)
 cpp/                                   # Backend C++20 Activator (vedi cpp/README.md)
+drivers/
+  windows-dante-vsc/                   # Modulo esterno Windows sperimentale: DLL ASIO 2.3 + driver WDM/PortCls
+    include/asio_abi.h                 # ABI ASIO 2.3 clean-room (IASIO, struct, costanti)
+    src/core/                          # Codec PCM, FloatRing SPSC, helper RTP/AES67
+    src/asio/                          # IASIO/IClassFactory, backend loopback e aes67, export .def
+    src/wdm/                           # Driver kernel WaveRT/Topologia (PortCls/KMDF) e INF
+    tests/                             # test_core (core) e test_asio_host (host ASIO simulato)
+    scripts/                           # build.ps1, install-asio.ps1, install-driver.ps1, uninstall.ps1
+    docs/ARCHITETTURA.md               # Dettagli tecnici verificati sul codice
 packages/
   virtual-soundcard/                   # Pacchetto AES67 Virtual Soundcard autonomo (zero import esterni)
     package.json                       # Manifest standalone e script (build, start, pack:archive)

@@ -4,7 +4,7 @@ Self-contained **AES67 RTP/SAP Virtual Soundcard** package with an independent w
 
 It has **zero imports outside this directory**, so it can be built, packaged, and deployed separately from **Dante Control Linux**.
 
-> Note: This package provides real UDP/AES67 RTP transport, SAP/SDP announcements, ARC/ConMon compatibility bridging, and ASIO latency/bridge configuration. It is not a signed Windows kernel/COM ASIO DLL.
+> Note: This package provides real UDP/AES67 RTP transport, SAP/SDP announcements, ARC/ConMon compatibility bridging, and ASIO latency/bridge configuration. It is not a signed Windows kernel/COM ASIO DLL. An experimental native Windows module (user-mode ASIO 2.3 DLL + minimal WDM/PortCls driver, unrelated to this package's TS engine) lives outside the package in `drivers/windows-dante-vsc/`.
 
 ## Requirements
 
