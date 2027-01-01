@@ -1,5 +1,8 @@
-; Dante Virtual Soundcard - WDM/PortCls WaveRT virtual audio adapter (clean-room).
+; Dante Virtual Soundcard - WDM/PortCls WaveRT virtual audio adapter.
 ;
+; Derived from the Microsoft SysVAD sample (MS-PL, see LICENSE-MS-PL.txt and
+; THIRD_PARTY_NOTICES.md): the sample tone generator and file-save stub are
+; replaced by an in-kernel RTP/UDP transport (src/wdm/dante_transport.cpp).
 ; Root-enumerated software device exposing one render and one capture endpoint.
 ; $ARCH$ and $KMDFVERSION$ are resolved by stampinf / makeinf.
 
@@ -36,6 +39,7 @@ Include   = ks.inf, wdmaudio.inf
 Needs     = KS.Registration, WDMAUDIO.Registration
 CopyFiles = DanteVSC_SA.CopyList
 AddReg    = DanteVSC_SA.AddReg
+Parameters= DanteVSC_SA.NT.Parameters
 
 [DanteVSC_SA.NT.Interfaces]
 AddInterface = %KSCATEGORY_AUDIO%, %KSNAME_WaveSpeaker%, DanteVSC.I.WaveSpeaker
@@ -51,6 +55,16 @@ AddInterface = %KSCATEGORY_TOPOLOGY%, %KSNAME_TopologyMic%, DanteVSC.I.TopologyM
 
 [DanteVSC_SA.NT.Services]
 AddService = DanteVSC, 0x00000002, DanteVSC_Service_Inst
+
+; Transport defaults read by dante_transport.cpp at load time.
+[DanteVSC_SA.NT.Parameters]
+HKR,,TransportEnabled,0x00010001,1
+HKR,,TxAddress,0x00000000,"127.0.0.1"
+HKR,,TxPort,0x00010001,5004
+HKR,,RxPort,0x00010001,5004
+HKR,,PayloadType,0x00010001,96
+HKR,,PayloadEncoding,0x00000000,"L16"
+HKR,,Ssrc,0x00010001,1
 
 [DanteVSC_Service_Inst]
 DisplayName    = %SvcDesc%

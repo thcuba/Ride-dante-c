@@ -17,7 +17,7 @@ drivers/
     include/asio_abi.h                 # ABI ASIO 2.3 clean-room (IASIO, struct, costanti)
     src/core/                          # Codec PCM, FloatRing SPSC, helper RTP/AES67, codec nativo Dante (media, controllo, keepalive)
     src/asio/                          # IASIO/IClassFactory, backend loopback, aes67 e dante, export .def
-    src/wdm/                           # Driver kernel WaveRT/Topologia (PortCls/KMDF) e INF
+    src/wdm/                           # Driver WDM derivato da SysVAD (MS-PL): adattatore, miniport WaveRT/Topologia, dante_transport.* (RTP/WSK), INF, licenza
     tests/                             # test_core (core) e test_asio_host (host ASIO simulato)
     scripts/                           # build.ps1, install-asio.ps1, install-driver.ps1, uninstall.ps1
     docs/ARCHITETTURA.md               # Dettagli tecnici verificati sul codice
