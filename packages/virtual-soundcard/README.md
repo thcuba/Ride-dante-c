@@ -4,7 +4,7 @@ Self-contained **AES67 RTP/SAP Virtual Soundcard** package with an independent w
 
 It has **zero imports outside this directory**, so it can be built, packaged, and deployed separately from **Dante Control Linux**.
 
-> Note: This package provides real UDP/AES67 RTP transport, SAP/SDP announcements, ARC/ConMon compatibility bridging, and ASIO latency/bridge configuration. It is not a signed Windows kernel/COM ASIO DLL. An experimental native Windows module (user-mode ASIO 2.3 DLL + minimal WDM/PortCls driver, unrelated to this package's TS engine) lives outside the package in `drivers/windows-dante-vsc/`.
+> Note: This package provides real UDP/AES67 RTP transport, SAP/SDP announcements, ARC/ConMon compatibility bridging, and the native RTP-ASIO bridge: the Windows installer bundles and registers the project's own ASIO 2.3 driver (`dante_vsc_asio.dll`, "Dante Virtual Soundcard ASIO", built from `drivers/windows-dante-vsc/`), so DAW render is transmitted on AES67 Tx streams and received RTP is delivered to DAW capture. FlexASIO is no longer required (legacy optional export only). The experimental WDM/PortCls kernel driver is not part of this package.
 
 ## Requirements
 
@@ -63,7 +63,7 @@ The console header includes an **Aggiorna** button that checks the latest GitHub
 
 ## Windows Graphical Installer (`.exe` with Inno Setup 6)
 
-An isolated Windows 10/11 installer wizard (`deploy/windows/vsoundcard.iss`) packages the built console, backend, isolated icon, silent launcher (`launcher.ps1` + `start-vsoundcard.vbs`), and a SHA-256-verified portable **Node.js 22** runtime (`>= 22.18.0`). It installs side-by-side with **Dante Control Linux** using its own directory, `%LOCALAPPDATA%\AES67VirtualSoundcard` logs/PID path, default HTTP port (`3001`), and reversible private/domain **Windows Firewall** rules (`UDP 9875, 5004-5020, 4440, 8700` and `TCP 3001` on `LocalSubnet`).
+An isolated Windows 10/11 installer wizard (`deploy/windows/vsoundcard.iss`) packages the built console, backend, isolated icon, silent launcher (`launcher.ps1` + `start-vsoundcard.vbs`), the native ASIO driver (`drivers\dante_vsc_asio.dll`, built by `drivers/windows-dante-vsc/scripts/build.ps1 -SkipKernel` and registered/unregistered with `regsvr32` by the installer), and a SHA-256-verified portable **Node.js 22** runtime (`>= 22.18.0`). It installs side-by-side with **Dante Control Linux** using its own directory, `%LOCALAPPDATA%\AES67VirtualSoundcard` logs/PID path, default HTTP port (`3001`), and reversible private/domain **Windows Firewall** rules (`UDP 9875, 5004-5020, 4440, 8700` and `TCP 3001` on `LocalSubnet`).
 
 ```powershell
 # Build UI, verify isolation, bundle portable Node.js 22, and compile the .exe installer

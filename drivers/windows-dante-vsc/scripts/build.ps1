@@ -84,7 +84,7 @@ $asioCmd = @"
 cd /d "$moduleRoot"
 cl /nologo /W3 /EHsc /std:c++17 /DNOMINMAX /DUNICODE /D_UNICODE /D_USRDLL /DASIODLL $opt /Fo"$objDir\\" src\core\audio_core.cpp src\asio\asio_backend.cpp src\asio\dante_asio.cpp /link /DLL /DEF:src\asio\dante_vsc_asio.def /SUBSYSTEM:WINDOWS /OUT:"$objDir\dante_vsc_asio.dll" winmm.lib ws2_32.lib ole32.lib advapi32.lib
 if errorlevel 1 exit /b 1
-cl /nologo /W3 /EHsc /std:c++17 /DNOMINMAX $opt /Fo"$objDir\\" tests\test_core.cpp src\core\audio_core.cpp /link /SUBSYSTEM:CONSOLE /OUT:"$objDir\test_core.exe"
+cl /nologo /W3 /EHsc /std:c++17 /DNOMINMAX $opt /Fo"$objDir\\" tests\test_core.cpp src\core\audio_core.cpp src\asio\asio_backend.cpp /link /SUBSYSTEM:CONSOLE /OUT:"$objDir\test_core.exe" ws2_32.lib
 if errorlevel 1 exit /b 1
 cl /nologo /W3 /EHsc /std:c++17 /DNOMINMAX $opt /Fo"$objDir\\" tests\test_asio_host.cpp /link /SUBSYSTEM:CONSOLE /OUT:"$objDir\test_asio_host.exe" user32.lib
 if errorlevel 1 exit /b 1
@@ -198,7 +198,15 @@ if errorlevel 1 exit /b 1
 # ---------------------------------------------------------------------------
 if ($RunTests) {
     Write-Host '[dante-vsc] Esecuzione test...'
-    & "$objDir\test_core.exe"; if ($LASTEXITCODE -ne 0) { throw 'test_core fallito' }
+    # Eventuali variabili DANTE_ASIO_* dell'ambiente non devono influenzare i test del driver.
+    $savedEnv = @{}
+    Get-ChildItem Env: | Where-Object { $_.Name -like 'DANTE_ASIO_*' } | ForEach-Object { $savedEnv[$_.Name] = $_.Value; Remove-Item "Env:$($_.Name)" }
+    try {
+        & "$objDir\test_core.exe"; if ($LASTEXITCODE -ne 0) { throw 'test_core fallito' }
+        & "$objDir\test_asio_host.exe" "$objDir\dante_vsc_asio.dll"; if ($LASTEXITCODE -ne 0) { throw 'test_asio_host fallito' }
+    } finally {
+        foreach ($k in $savedEnv.Keys) { Set-Item "Env:$k" $savedEnv[$k] }
+    }
     & "$objDir\test_asio_host.exe" "$objDir\dante_vsc_asio.dll"; if ($LASTEXITCODE -ne 0) { throw 'test_asio_host fallito' }
     Write-Host '[dante-vsc] Tutti i test sono passati.'
 }

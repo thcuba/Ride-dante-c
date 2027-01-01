@@ -1,6 +1,17 @@
 // Unit tests for the portable audio core (compiled with cl, no test framework).
 #include "../src/core/audio_core.h"
 
+#include "../src/asio/asio_backend.h"
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#endif
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -407,6 +418,108 @@ static void test_dante_keepalive_framing() {
     CHECK(kKeepaliveIntervalMs == 250 && kDefaultMediaPort == 4321 && kFlowControlPort == 4455);
 }
 
+#ifdef _WIN32
+static bool write_file(const std::string& path, const std::string& body) {
+    FILE* f = nullptr;
+    if (fopen_s(&f, path.c_str(), "wb") != 0 || !f) return false;
+    fwrite(body.data(), 1, body.size(), f);
+    fclose(f);
+    return true;
+}
+
+static void clear_bridge_env() {
+    for (const char* n : {"DANTE_ASIO_CONFIG", "LOCALAPPDATA", "DANTE_ASIO_BACKEND", "DANTE_ASIO_INPUT_CHANNELS",
+                          "DANTE_ASIO_OUTPUT_CHANNELS", "DANTE_ASIO_TX_PORT", "DANTE_ASIO_RX_PORT", "DANTE_ASIO_TX_HOST",
+                          "DANTE_ASIO_PAYLOAD", "DANTE_ASIO_SAMPLE_RATE", "DANTE_ASIO_BUFFER_SIZE", "DANTE_ASIO_FORMAT"}) {
+        SetEnvironmentVariableA(n, nullptr);
+    }
+}
+
+static void test_bridge_config_file() {
+    using namespace dante_vsc;
+    char tmpDir[MAX_PATH + 1] = {0};
+    CHECK(GetTempPathA(MAX_PATH, tmpDir) > 0);
+    std::string dir = tmpDir;
+    if (!dir.empty() && dir.back() != '\\') dir += "\\";
+    dir += "dante_vsc_test_" + std::to_string(GetCurrentProcessId());
+    CreateDirectoryA(dir.c_str(), nullptr);
+    const std::string custom = dir + "\\custom.json";
+    const std::string defDir = dir + "\\localappdata";
+    CreateDirectoryA(defDir.c_str(), nullptr);
+    CreateDirectoryA((defDir + "\\AES67VirtualSoundcard").c_str(), nullptr);
+    const std::string defPath = defDir + "\\AES67VirtualSoundcard\\asio-bridge.json";
+
+    // Flat JSON as written by the Virtual Soundcard native bridge (with UTF-8 BOM).
+    const std::string json =
+        "\xEF\xBB\xBF{\n"
+        "  \"backend\": \"aes67\",\n"
+        "  \"tx_host\": \"127.0.0.1\",\n"
+        "  \"tx_port\": 47120,\n"
+        "  \"rx_port\": 47121,\n"
+        "  \"payload\": \"l24\",\n"
+        "  \"input_channels\": 4,\n"
+        "  \"output_channels\": 2,\n"
+        "  \"sample_rate\": 48000,\n"
+        "  \"ssrc\": 1,\n"
+        "  \"format\": \"int24\",\n"
+        "  \"buffer_size\": 256\n"
+        "}\n";
+    CHECK(write_file(custom, json));
+    CHECK(write_file(defPath, "{\"tx_port\": 5555, \"input_channels\": 6, \"format\": \"float32\", \"PAYLOAD\": \"L24\"}"));
+
+    clear_bridge_env();
+    SetEnvironmentVariableA("DANTE_ASIO_CONFIG", custom.c_str());
+    std::string v;
+    CHECK(read_bridge_setting("DANTE_ASIO_TX_PORT", v) && v == "47120");
+    CHECK(read_bridge_setting("DANTE_ASIO_OUTPUT_CHANNELS", v) && v == "2");
+    CHECK(read_bridge_setting("DANTE_ASIO_TX_HOST", v) && v == "127.0.0.1");
+    CHECK(read_bridge_setting("DANTE_ASIO_PAYLOAD", v) && v == "l24");
+    CHECK(!read_bridge_setting("DANTE_ASIO_BUFFER_SIZE", v) || v == "256"); // chiave snake_case minuscola
+    CHECK(read_bridge_setting("DANTE_ASIO_BUFFER_SIZE", v) && v == "256");
+
+    // Le variabili d'ambiente hanno precedenza sul file.
+    SetEnvironmentVariableA("DANTE_ASIO_TX_PORT", "6000");
+    CHECK(read_bridge_setting("DANTE_ASIO_TX_PORT", v) && v == "6000");
+    clear_bridge_env();
+    SetEnvironmentVariableA("DANTE_ASIO_CONFIG", custom.c_str());
+
+    BackendConfig cfg{};
+    std::string error;
+    CHECK(backend_config_from_env(cfg, error) == "aes67");
+    CHECK(error.empty());
+    CHECK(cfg.input_channels == 4 && cfg.output_channels == 2);
+    CHECK(cfg.tx_port == 47120 && cfg.rx_port == 47121);
+    CHECK(cfg.tx_host == "127.0.0.1");
+    CHECK(cfg.payload == aes67::PayloadEncoding::L24);
+    CHECK(cfg.ssrc == 1);
+
+    // Fallback: %LOCALAPPDATA%\\AES67VirtualSoundcard\\asio-bridge.json, chiavi case-insensitive.
+    clear_bridge_env();
+    SetEnvironmentVariableA("LOCALAPPDATA", defDir.c_str());
+    CHECK(read_bridge_setting("DANTE_ASIO_TX_PORT", v) && v == "5555");
+    CHECK(read_bridge_setting("DANTE_ASIO_INPUT_CHANNELS", v) && v == "6");
+    CHECK(read_bridge_setting("DANTE_ASIO_FORMAT", v) && v == "float32");
+    CHECK(read_bridge_setting("DANTE_ASIO_PAYLOAD", v) && v == "L24");
+
+    // File assente: nessuna impostazione, il driver resta sui default.
+    DeleteFileA(custom.c_str());
+    DeleteFileA(defPath.c_str());
+    clear_bridge_env();
+    SetEnvironmentVariableA("LOCALAPPDATA", defDir.c_str());
+    CHECK(!read_bridge_setting("DANTE_ASIO_TX_PORT", v));
+    BackendConfig defaults{};
+    error.clear();
+    CHECK(backend_config_from_env(defaults, error) == "loopback");
+    CHECK(error.empty());
+    CHECK(defaults.input_channels == 16 && defaults.output_channels == 16 && defaults.tx_port == 5004 && defaults.sample_rate == 48000.0);
+
+    RemoveDirectoryA((defDir + "\\AES67VirtualSoundcard").c_str());
+    RemoveDirectoryA(defDir.c_str());
+    RemoveDirectoryA(dir.c_str());
+    clear_bridge_env();
+}
+#endif
+
 int main() {
     test_format_roundtrip();
     test_buffer_and_rate_rules();
@@ -415,6 +528,9 @@ int main() {
     test_dante_media_codec();
     test_dante_flow_control();
     test_dante_keepalive_framing();
+#ifdef _WIN32
+    test_bridge_config_file();
+#endif
     if (g_failures == 0) std::printf("audio_core: all tests passed\n");
     else std::printf("audio_core: %d failure(s)\n", g_failures);
     return g_failures == 0 ? 0 : 1;

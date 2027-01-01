@@ -6,6 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { ARC_OPCODES } from './internal/danteWireLite.ts';
 import {
+  createDefaultVirtualSoundcardConfig,
+  decodeRtpAudioPacket,
+  decodeRtpPayloadToFloat32,
+  encodeRtpAudioPacket,
+} from './aes67Engine.ts';
+import {
   resolveSoundcardDataDir,
   validateVirtualSoundcardConfig,
   virtualSoundcardManager,
@@ -38,7 +44,7 @@ function udpExchange(port: number, request: Buffer, timeoutMs = 800): Promise<Bu
   });
 }
 
-test('validator: default bridge ON, automatic PTP clock, FlexASIO, Windows adapter names', () => {
+test('validator: default bridge ON, automatic PTP clock, native ASIO driver, Windows adapter names', () => {
   const res = validateVirtualSoundcardConfig({
     deviceName: 'Studio-VSC',
     bindIp: '127.0.0.1',
@@ -51,8 +57,9 @@ test('validator: default bridge ON, automatic PTP clock, FlexASIO, Windows adapt
   if (!res.ok) return;
   assert.equal(res.config.danteArcBridge, true);
   assert.equal(res.config.interfaceName, 'Connessione alla rete locale (LAN)');
-  assert.equal(res.config.asio?.bridgeMode, 'flexasio_wasapi');
-  assert.equal(res.config.asio?.driverName, 'FlexASIO');
+  assert.equal(res.config.asio?.bridgeMode, 'native_dante_vs');
+  assert.equal(res.config.asio?.driverName, 'Dante Virtual Soundcard ASIO');
+  assert.equal(createDefaultVirtualSoundcardConfig().txStreams[0]?.signalSource, 'native_driver');
   assert.equal(res.config.asio?.clockSource, 'ptp_aes67');
   assert.equal(res.config.asio?.preferredLeader, false);
   assert.equal(res.config.asio?.syncToExternal, false);
@@ -81,8 +88,34 @@ test('validator: default bridge ON, automatic PTP clock, FlexASIO, Windows adapt
   assert.equal(explicitOff.config.interfaceName, 'lo');
   assert.equal(explicitOff.config.asio?.preferredLeader, true);
   assert.equal(explicitOff.config.asio?.syncToExternal, true);
+  assert.equal(explicitOff.config.asio?.bridgeMode, 'flexasio_wasapi');
+  assert.equal(explicitOff.config.asio?.driverName, 'FlexASIO');
   // Il clock di rete resta sempre automatico: il valore legacy non e' selezionabile.
   assert.equal(explicitOff.config.asio?.clockSource, 'ptp_aes67');
+
+  const nativeTx = validateVirtualSoundcardConfig({
+    deviceName: 'Studio-VSC',
+    bindIp: '127.0.0.1',
+    sampleRate: 48000,
+    encoding: 'L24',
+    packetTimeMs: 1,
+    txStreams: [
+      { id: 'tx-1', name: 'DAW', address: '239.69.1.10', port: 5004, channels: 8, signalSource: 'native_driver' },
+    ],
+  });
+  assert.equal(nativeTx.ok, true);
+  if (nativeTx.ok) {
+    assert.equal(nativeTx.config.txStreams[0]?.signalSource, 'native_driver');
+  }
+  const badTx = validateVirtualSoundcardConfig({
+    deviceName: 'Studio-VSC',
+    bindIp: '127.0.0.1',
+    sampleRate: 48000,
+    encoding: 'L24',
+    packetTimeMs: 1,
+    txStreams: [{ id: 'tx-1', name: 'DAW', address: '239.69.1.10', port: 5004, channels: 8, signalSource: 'bogus' }],
+  });
+  assert.equal(badTx.ok, false);
 });
 
 test('resolveSoundcardDataDir honors VSOUNDCARD_DATA_DIR and falls back to a per-user folder', () => {
@@ -121,7 +154,10 @@ test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persist
     assert.equal(initial.clockState.mode, 'automatic_ptp_network');
     assert.equal(initial.clockState.preferredLeader, false);
     assert.equal(initial.clockState.syncToExternal, false);
-    assert.equal(initial.asioDiagnostics.audioBridgeImplemented, false);
+    assert.equal(initial.asioDiagnostics.audioBridgeImplemented, true);
+    assert.equal(initial.asioDiagnostics.bridgeMode, 'native_dante_vs');
+    assert.equal(initial.asioDiagnostics.driverName, 'Dante Virtual Soundcard ASIO');
+    assert.equal(initial.asioDiagnostics.bridgeActive, false);
     assert.equal(initial.persistedStatePath, path.join(tmp, 'state.json'));
 
     const validated = validateVirtualSoundcardConfig({
@@ -140,6 +176,15 @@ test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persist
     if (!validated.ok) return;
     const started = await virtualSoundcardManager.start(validated.config);
     assert.equal(started.running, true);
+    assert.equal(started.asioDiagnostics.bridgeActive, true);
+    const bridgeFile = path.join(tmp, 'asio-bridge.json');
+    assert.equal(started.asioDiagnostics.bridgeConfigPath, bridgeFile);
+    const bridgeCfg = JSON.parse(fs.readFileSync(bridgeFile, 'utf8'));
+    assert.equal(bridgeCfg.backend, 'aes67');
+    assert.equal(bridgeCfg.tx_host, '127.0.0.1');
+    assert.equal(bridgeCfg.input_channels, 2);
+    assert.equal(bridgeCfg.output_channels, 4);
+    assert.equal(bridgeCfg.payload, 'l24');
     assert.equal(started.arcBridgeActive, true);
     assert.equal(started.arcChannels?.deviceName, 'Unit-VSC');
     assert.equal(started.arcChannels?.txLabels.length, 4);
@@ -232,6 +277,8 @@ test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persist
     assert.equal(finalClock.readUInt16BE(8), 0x0001);
     const stopped = await virtualSoundcardManager.stop();
     assert.equal(stopped.running, false);
+    assert.equal(stopped.asioDiagnostics.bridgeActive, false);
+    assert.equal(fs.existsSync(bridgeFile), false, 'bridge config must be removed on stop');
     const persistedFile = path.join(tmp, 'state.json');
     assert.equal(fs.existsSync(persistedFile), true);
     const persisted = JSON.parse(fs.readFileSync(persistedFile, 'utf8'));
@@ -262,6 +309,267 @@ test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persist
     assert.equal(auto.clockState.priority1, 128);
     assert.equal(auto.arcChannels?.txLabels[0], 'Main');
     await virtualSoundcardManager.stop();
+  } finally {
+    try {
+      await virtualSoundcardManager.stop();
+    } catch {
+      // ignore
+    }
+    if (prevDataDir === undefined) delete process.env.VSOUNDCARD_DATA_DIR;
+    else process.env.VSOUNDCARD_DATA_DIR = prevDataDir;
+    if (prevAutostart === undefined) delete process.env.VSOUNDCARD_AUTOSTART;
+    else process.env.VSOUNDCARD_AUTOSTART = prevAutostart;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+function rtpPacket(
+  samples: Float32Array,
+  encoding: 'L24' | 'L16',
+  seq: number,
+  ts: number,
+  ssrc = 0x12345678
+): Uint8Array {
+  return encodeRtpAudioPacket({
+    payloadType: 96,
+    sequenceNumber: seq,
+    timestamp: ts,
+    ssrc,
+    encoding,
+    samples,
+  });
+}
+
+function waitForUdpPacket(sock: dgram.Socket, timeoutMs = 1500): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout waiting for UDP packet')), timeoutMs);
+    sock.once('message', (msg) => {
+      clearTimeout(timer);
+      resolve(msg);
+    });
+  });
+}
+
+test('native ASIO bridge: relay DAW render -> AES67 Tx and AES67 Rx -> DAW capture', async () => {
+  const envKeys = [
+    'VSOUNDCARD_DATA_DIR',
+    'VSOUNDCARD_AUTOSTART',
+    'DANTE_ASIO_CONFIG',
+    'VSOUNDCARD_ASIO_RENDER_PORT',
+    'VSOUNDCARD_ASIO_CAPTURE_PORT',
+  ] as const;
+  const prevEnv = new Map<string, string | undefined>();
+  for (const k of envKeys) prevEnv.set(k, process.env[k]);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vsoundcard-bridge-'));
+  const base = 30000 + Math.floor(Math.random() * 15000);
+  const renderPort = base;
+  const capturePort = base + 1;
+  const txPort = base + 2;
+  const rxPort = base + 3;
+  const arcPort = base + 4;
+  const conmonPort = base + 5;
+  const bridgeFile = path.join(tmp, 'custom-asio-bridge.json');
+  process.env.VSOUNDCARD_DATA_DIR = tmp;
+  process.env.VSOUNDCARD_AUTOSTART = '0';
+  process.env.DANTE_ASIO_CONFIG = bridgeFile;
+  process.env.VSOUNDCARD_ASIO_RENDER_PORT = String(renderPort);
+  process.env.VSOUNDCARD_ASIO_CAPTURE_PORT = String(capturePort);
+
+  const txSink = dgram.createSocket('udp4');
+  const captureSink = dgram.createSocket('udp4');
+  const rxSender = dgram.createSocket('udp4');
+  try {
+    await Promise.all([
+      new Promise<void>((resolve) => txSink.bind(txPort, '127.0.0.1', () => resolve())),
+      new Promise<void>((resolve) => captureSink.bind(capturePort, '127.0.0.1', () => resolve())),
+    ]);
+
+    const validated = validateVirtualSoundcardConfig({
+      deviceName: 'Bridge-VSC',
+      bindIp: '127.0.0.1',
+      sampleRate: 48000,
+      encoding: 'L24',
+      packetTimeMs: 1,
+      txChannels: 2,
+      rxChannels: 2,
+      danteArcBridge: true,
+      danteArcPort: arcPort,
+      danteConmonPort: conmonPort,
+      txStreams: [
+        {
+          id: 'tx-daw',
+          name: 'DAW-Out',
+          address: '127.0.0.1',
+          port: txPort,
+          channels: 2,
+          encoding: 'L24',
+          sampleRate: 48000,
+          packetTimeMs: 1,
+          payloadType: 96,
+          signalSource: 'native_driver',
+        },
+      ],
+      rxStreams: [
+        {
+          id: 'rx-net',
+          name: 'Net-In',
+          address: '127.0.0.1',
+          port: rxPort,
+          channels: 2,
+          encoding: 'L24',
+          payloadType: 96,
+        },
+      ],
+      asio: {
+        driverName: 'Dante Virtual Soundcard ASIO',
+        bridgeMode: 'native_dante_vs',
+        inputChannels: 4,
+        outputChannels: 4,
+        bufferSizeSamples: 256,
+        sampleFormat: 'ASIOSTInt24LSB',
+      },
+    });
+    assert.equal(validated.ok, true);
+    if (!validated.ok) return;
+
+    const started = await virtualSoundcardManager.start(validated.config);
+    assert.equal(started.running, true);
+    assert.equal(started.asioDiagnostics.bridgeActive, true);
+    assert.equal(started.asioDiagnostics.bridgeConfigPath, bridgeFile);
+    const bridgeCfg = JSON.parse(fs.readFileSync(bridgeFile, 'utf8'));
+    assert.equal(bridgeCfg.tx_port, renderPort);
+    assert.equal(bridgeCfg.rx_port, capturePort);
+    assert.equal(bridgeCfg.output_channels, 4);
+    assert.equal(bridgeCfg.input_channels, 4);
+    assert.equal(bridgeCfg.format, 'int24');
+    assert.equal(bridgeCfg.buffer_size, 256);
+    assert.equal(bridgeCfg.sample_rate, 48000);
+
+    // --- Direzione render: la DAW invia 4 canali L24 su renderPort; il flusso Tx li trasmette ---
+    const renderFrames = 16;
+    const renderBlock = new Float32Array(renderFrames * 4);
+    for (let f = 0; f < renderFrames; f++) {
+      renderBlock[f * 4] = 0.25;
+      renderBlock[f * 4 + 1] = -0.5;
+      renderBlock[f * 4 + 2] = 0.75;
+      renderBlock[f * 4 + 3] = -0.125;
+    }
+    let txSamples: Float32Array | null = null;
+    const txReady = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('nessun segnale render transitato sul flusso Tx')), 2500);
+      txSink.on('message', (msg) => {
+        const decodedTx = decodeRtpAudioPacket(msg);
+        if (!decodedTx || decodedTx.header.payloadType !== 96) return;
+        const samples = decodeRtpPayloadToFloat32(decodedTx.payload, 2, 'L24');
+        if (samples.some((v) => Math.abs(v) > 1e-3)) {
+          clearTimeout(timer);
+          txSamples = samples;
+          resolve();
+        }
+      });
+    });
+    for (let i = 0; i < 8; i++) {
+      const pkt = rtpPacket(renderBlock, 'L24', i, i * renderFrames);
+      await new Promise<void>((resolve, reject) =>
+        rxSender.send(pkt, renderPort, '127.0.0.1', (err) => (err ? reject(err) : resolve()))
+      );
+    }
+    await txReady;
+    assert.ok(txSamples);
+    const txOut = txSamples as Float32Array;
+    assert.ok(txOut.length >= 2 * 48, 'un pacchetto Tx da 1 ms a 48 kHz contiene 48 frame');
+    assert.ok(Math.abs(txOut[0] - 0.25) < 1e-3, `canale 0 render atteso 0.25, ricevuto ${txOut[0]}`);
+    assert.ok(Math.abs(txOut[1] - -0.5) < 1e-3, `canale 1 render atteso -0.5, ricevuto ${txOut[1]}`);
+
+    // --- Direzione capture: un pacchetto RTP sul flusso Rx arriva alla DAW su capturePort ---
+    const rxFrames = 12;
+    const rxBlock = new Float32Array(rxFrames * 2);
+    for (let f = 0; f < rxFrames; f++) {
+      rxBlock[f * 2] = 0.5;
+      rxBlock[f * 2 + 1] = -0.125;
+    }
+    const capturePromise = waitForUdpPacket(captureSink, 1500);
+    const rxPkt = rtpPacket(rxBlock, 'L24', 1, 0, 0xabcdef01);
+    await new Promise<void>((resolve, reject) =>
+      rxSender.send(rxPkt, rxPort, '127.0.0.1', (err) => (err ? reject(err) : resolve()))
+    );
+    const captureMsg = await capturePromise;
+    const captureDecoded = decodeRtpAudioPacket(captureMsg);
+    assert.ok(captureDecoded);
+    assert.equal(captureDecoded.header.payloadType, 96);
+    assert.equal(captureDecoded.payload.length, rxFrames * 4 * 3);
+    const captureSamples = decodeRtpPayloadToFloat32(captureDecoded.payload, 4, 'L24');
+    assert.ok(Math.abs(captureSamples[0] - 0.5) < 1e-3);
+    assert.ok(Math.abs(captureSamples[1] - -0.125) < 1e-3);
+    assert.equal(captureSamples[2], 0);
+    assert.equal(captureSamples[3], 0);
+    const lastFrame = (rxFrames - 1) * 4;
+    assert.ok(Math.abs(captureSamples[lastFrame] - 0.5) < 1e-3);
+    assert.ok(Math.abs(captureSamples[lastFrame + 1] - -0.125) < 1e-3);
+
+    const stopped = await virtualSoundcardManager.stop();
+    assert.equal(stopped.running, false);
+    assert.equal(stopped.asioDiagnostics.bridgeActive, false);
+    assert.equal(fs.existsSync(bridgeFile), false);
+  } finally {
+    try {
+      await virtualSoundcardManager.stop();
+    } catch {
+      // ignore
+    }
+    for (const s of [txSink, captureSink, rxSender]) {
+      try {
+        s.close();
+      } catch {
+        // ignore
+      }
+    }
+    for (const k of envKeys) {
+      const v = prevEnv.get(k);
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('migration: legacy default FlexASIO profile moves to the native ASIO driver, explicit profiles are preserved', async () => {
+  const prevDataDir = process.env.VSOUNDCARD_DATA_DIR;
+  const prevAutostart = process.env.VSOUNDCARD_AUTOSTART;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vsoundcard-migrate-'));
+  process.env.VSOUNDCARD_DATA_DIR = tmp;
+  process.env.VSOUNDCARD_AUTOSTART = '0';
+  const writeState = (asio: Record<string, unknown>, txSource: string) => {
+    const config = createDefaultVirtualSoundcardConfig('127.0.0.1', 'lo');
+    config.txStreams[0].signalSource = txSource as never;
+    fs.writeFileSync(
+      path.join(tmp, 'state.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        config: { ...config, asio: { ...config.asio, ...asio } },
+        wasRunning: false,
+        arcDeviceName: config.deviceName,
+        arcTxLabels: [],
+        arcRxLabels: [],
+        arcSubscriptions: [],
+      }),
+      'utf8'
+    );
+  };
+  try {
+    writeState({ driverName: 'FlexASIO', bridgeMode: 'flexasio_wasapi' }, 'silence');
+    const migrated = await virtualSoundcardManager.initialize();
+    assert.equal(migrated.config.asio?.driverName, 'Dante Virtual Soundcard ASIO');
+    assert.equal(migrated.config.asio?.bridgeMode, 'native_dante_vs');
+    assert.equal(migrated.config.txStreams[0]?.signalSource, 'native_driver');
+    assert.equal(migrated.asioDiagnostics.audioBridgeImplemented, true);
+
+    writeState({ driverName: 'Studio-ASIO', bridgeMode: 'flexasio_wasapi' }, 'sine_1khz_minus20');
+    const preserved = await virtualSoundcardManager.initialize();
+    assert.equal(preserved.config.asio?.driverName, 'Studio-ASIO');
+    assert.equal(preserved.config.asio?.bridgeMode, 'flexasio_wasapi');
+    assert.equal(preserved.config.txStreams[0]?.signalSource, 'sine_1khz_minus20');
+    assert.equal(preserved.asioDiagnostics.audioBridgeImplemented, false);
   } finally {
     try {
       await virtualSoundcardManager.stop();

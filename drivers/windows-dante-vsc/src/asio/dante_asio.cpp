@@ -34,6 +34,7 @@ constexpr long kDriverVersion = 0x00010000L;
 constexpr long kAsioVersion = 2;
 
 std::atomic<long> g_live_objects{0};
+HMODULE g_module = nullptr;
 
 void copy_name(char* dst, size_t dst_size, const std::string& src) {
     if (!dst || dst_size == 0) return;
@@ -43,15 +44,28 @@ void copy_name(char* dst, size_t dst_size, const std::string& src) {
 }
 
 dante_vsc::PcmFormat format_from_env() {
-    char buf[32];
-    DWORD n = GetEnvironmentVariableA("DANTE_ASIO_FORMAT", buf, sizeof(buf));
-    if (n == 0 || n >= sizeof(buf)) return dante_vsc::PcmFormat::Int32;
-    std::string v(buf, n);
+    std::string v;
+    if (!dante_vsc::read_bridge_setting("DANTE_ASIO_FORMAT", v) || v.empty()) return dante_vsc::PcmFormat::Int32;
+    for (char& c : v) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
     if (v == "int16") return dante_vsc::PcmFormat::Int16;
     if (v == "int24") return dante_vsc::PcmFormat::Int24;
     if (v == "int32") return dante_vsc::PcmFormat::Int32;
     if (v == "float32") return dante_vsc::PcmFormat::Float32;
     return dante_vsc::PcmFormat::Int32;
+}
+
+long preferred_buffer_size() {
+    std::string v;
+    if (!dante_vsc::read_bridge_setting("DANTE_ASIO_BUFFER_SIZE", v)) return 512;
+    char* end = nullptr;
+    unsigned long n = std::strtoul(v.c_str(), &end, 10);
+    if (end && *end == '\0' && n >= dante_vsc::kMinBufferFrames && n <= dante_vsc::kMaxBufferFrames &&
+        (n & (n - 1)) == 0) {
+        return static_cast<long>(n);
+    }
+    return 512;
 }
 
 class DanteAsioDriver final : public IASIO {
@@ -180,7 +194,7 @@ public:
         if (!minSize || !maxSize || !preferredSize || !granularity) return ASE_InvalidParameter;
         *minSize = static_cast<long>(dante_vsc::kMinBufferFrames);
         *maxSize = static_cast<long>(dante_vsc::kMaxBufferFrames);
-        *preferredSize = 512;
+        *preferredSize = preferred_buffer_size();
         *granularity = -1; // powers of two
         return ASE_OK;
     }
@@ -663,7 +677,7 @@ std::wstring guid_to_string(const GUID& g) {
 
 std::wstring module_path() {
     wchar_t buf[MAX_PATH * 4];
-    DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
+    DWORD n = GetModuleFileNameW(g_module, buf, static_cast<DWORD>(std::size(buf)));
     return std::wstring(buf, n);
 }
 
@@ -710,7 +724,10 @@ LONG write_registration(bool install) {
 extern "C" {
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
-    if (reason == DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(module);
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_module = module;
+        DisableThreadLibraryCalls(module);
+    }
     return TRUE;
 }
 

@@ -300,8 +300,8 @@ async function run() {
     assert.equal(localFound.device.clock.syncToExternal, false);
     assert.equal(localFound.device.clock.domain, 0);
     assert.equal(localFound.device.localSoundcard.clockState.mode, 'automatic_ptp_network');
-    assert.equal(localFound.device.localSoundcard.asioDiagnostics.driverName, 'FlexASIO');
-    assert.equal(localFound.device.localSoundcard.asioDiagnostics.audioBridgeImplemented, false);
+    assert.equal(localFound.device.localSoundcard.asioDiagnostics.driverName, 'Dante Virtual Soundcard ASIO');
+    assert.equal(localFound.device.localSoundcard.asioDiagnostics.audioBridgeImplemented, true);
 
     const discover = await postJson(`${MAIN_URL}/api/dante/discover`, {});
     assert.equal(discover.localSoundcardDetected, true);

@@ -18,6 +18,7 @@ import {
   AES67_ALLOWED_ENCODINGS,
   AES67_ALLOWED_PACKET_TIMES_MS,
   AES67_ALLOWED_SAMPLE_RATES,
+  AES67_ALLOWED_SIGNAL_SOURCES,
   AES67_SAP_MULTICAST_ADDR,
   AES67_SAP_PORT,
   ASIO_ALLOWED_BRIDGE_MODES,
@@ -27,6 +28,7 @@ import {
   createDefaultAsioConfig,
   createDefaultVirtualSoundcardConfig,
   decodeRtpAudioPacket,
+  decodeRtpPayloadToFloat32,
   decodeSapAnnouncementPacket,
   encodeRtpAudioPacket,
   encodeSapAnnouncementPacket,
@@ -77,6 +79,90 @@ import {
 const METER_REFRESH_INTERVAL_MS = 25; // ~40 Hz studio meter update rate (avoids 1-4 kHz per-packet math)
 const RX_STALE_TIMEOUT_MS = 1500; // Decay RX bitrate & meters when sender stops transmitting
 const SAP_ENTRY_TTL_MS = 60_000; // Prune unrefreshed SAP announcements after 60 s
+const NATIVE_BRIDGE_DEFAULT_RENDER_PORT = 47120;
+const NATIVE_BRIDGE_DEFAULT_CAPTURE_PORT = 47121;
+const NATIVE_BRIDGE_PAYLOAD_TYPE = 96;
+const NATIVE_BRIDGE_MAX_PAYLOAD_BYTES = 1200;
+
+function resolveBridgePort(envKey: string, fallback: number): number {
+  const raw = process.env[envKey]?.trim();
+  if (!raw) return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : fallback;
+}
+
+/** Coda PCM interleaved a canali fissi: assorbe i blocchi della DAW e li consuma al ritmo del flusso Tx. */
+class PcmQueue {
+  private readonly channels: number;
+  private readonly capacityFrames: number;
+  private readonly buf: Float32Array;
+  private readFrame = 0;
+  private writeFrame = 0;
+  private count = 0;
+
+  constructor(channels: number, capacityFrames: number) {
+    this.channels = channels;
+    this.capacityFrames = capacityFrames;
+    this.buf = new Float32Array(Math.max(1, channels) * capacityFrames);
+  }
+
+  public push(interleaved: Float32Array, frames: number, srcChannels = this.channels): void {
+    const ch = this.channels;
+    for (let f = 0; f < frames; f++) {
+      const src = f * srcChannels;
+      const dst = this.writeFrame * ch;
+      for (let c = 0; c < ch; c++) {
+        this.buf[dst + c] = c < srcChannels ? (interleaved[src + c] ?? 0) : 0;
+      }
+      this.writeFrame = (this.writeFrame + 1) % this.capacityFrames;
+      if (this.count < this.capacityFrames) {
+        this.count++;
+      } else {
+        this.readFrame = (this.readFrame + 1) % this.capacityFrames;
+      }
+    }
+  }
+
+  public read(frames: number, destChannels: number): Float32Array {
+    const dest = new Float32Array(frames * destChannels);
+    const n = Math.min(frames, this.count);
+    const copyCh = Math.min(this.channels, destChannels);
+    for (let f = 0; f < n; f++) {
+      const src = this.readFrame * this.channels;
+      const dst = f * destChannels;
+      for (let c = 0; c < copyCh; c++) dest[dst + c] = this.buf[src + c];
+      this.readFrame = (this.readFrame + 1) % this.capacityFrames;
+    }
+    this.count -= n;
+    return dest;
+  }
+}
+
+interface NativeAsioBridge {
+  renderSocket: dgram.Socket;
+  captureSocket: dgram.Socket;
+  renderPort: number;
+  capturePort: number;
+  configPath: string;
+  configWritten: boolean;
+  payload: Aes67Encoding;
+  dllInputChannels: number;
+  dllOutputChannels: number;
+  captureSeq: number;
+  captureTs: number;
+  captureSsrc: number;
+  /** Code PCM per flusso Tx con signalSource 'native_driver', indicizzate per id flusso. */
+  renderQueues: Map<string, PcmQueue>;
+  /** Primo canale ASIO In per ciascun flusso Rx abilitato, indicizzato per id flusso. */
+  rxBaseInputs: Map<string, number>;
+  lastRenderAtMs: number;
+}
+
+function bridgePayloadForFormat(format: AsioSampleFormat): string {
+  if (format === 'ASIOSTInt32LSB') return 'int32';
+  if (format === 'ASIOSTFloat32LSB') return 'float32';
+  return 'int24';
+}
 
 export function resolveSoundcardDataDir(): string {
   const fromEnv = process.env.VSOUNDCARD_DATA_DIR?.trim();
@@ -88,6 +174,31 @@ export function resolveSoundcardDataDir(): string {
 
 function resolveAsioSafe(config: VirtualSoundcardConfig): AsioConfig {
   return config.asio ?? createDefaultAsioConfig(config.rxChannels, config.txChannels);
+}
+
+/**
+ * Migra lo stato salvato dalle versioni precedenti, che usavano il default FlexASIO, al driver
+ * ASIO nativo del progetto. Un profilo FlexASIO scelto esplicitamente (driverName diverso dal
+ * default "FlexASIO") viene invece preservato.
+ */
+function migrateLegacyAsioDefaults(config: VirtualSoundcardConfig): VirtualSoundcardConfig {
+  const asio = config.asio;
+  if (!asio) return config;
+  if (asio.bridgeMode !== 'flexasio_wasapi' || asio.driverName.trim().toLowerCase() !== 'flexasio') {
+    return config;
+  }
+  const nativeDefaults = createDefaultAsioConfig(asio.inputChannels, asio.outputChannels);
+  return {
+    ...config,
+    txStreams: config.txStreams.map((s) =>
+      s.id === 'tx-aes67-1' && s.signalSource === 'silence' ? { ...s, signalSource: 'native_driver' as const } : s
+    ),
+    asio: {
+      ...asio,
+      driverName: nativeDefaults.driverName,
+      bridgeMode: nativeDefaults.bridgeMode,
+    },
+  };
 }
 
 interface TxRuntime {
@@ -112,6 +223,8 @@ interface TxRuntime {
   lastPacketMs?: number;
   lastMeterMs: number;
   lastError?: string;
+  /** Coda PCM dal bridge ASIO nativo (solo per signalSource === 'native_driver'). */
+  nativeQueue?: PcmQueue;
 }
 
 interface RxRuntime {
@@ -135,6 +248,8 @@ interface RxRuntime {
   lastMeterMs: number;
   lastError?: string;
   active: boolean;
+  /** Primo canale ASIO In a cui questo flusso Rx viene instradato dal bridge nativo. */
+  bridgeBaseInput?: number;
 }
 
 export interface VirtualSoundcardStatus {
@@ -187,6 +302,10 @@ export interface AsioDiagnostics {
   detectedDrivers: string[];
   /** Il bridge ASIO attuale inoltra audio reale della DAW verso AES67 solo se true. */
   audioBridgeImplemented: boolean;
+  /** true quando il relay RTP loopback verso dante_vsc_asio.dll e' in ascolto. */
+  bridgeActive?: boolean;
+  /** Percorso del file di configurazione letto dal driver ASIO nativo (se attivo). */
+  bridgeConfigPath?: string | null;
   note: string;
 }
 
@@ -380,7 +499,7 @@ export function validateVirtualSoundcardConfig(raw: unknown): {
       return { ok: false, error: `Payload type Tx "${name}" non valido (96-127).` };
     }
     const signalSource = String(s.signalSource ?? 'silence') as Aes67SignalSource;
-    if (!['silence', 'sine_1khz_minus20', 'pink_minus20'].includes(signalSource)) {
+    if (!AES67_ALLOWED_SIGNAL_SOURCES.includes(signalSource)) {
       return { ok: false, error: `Sorgente segnale Tx "${name}" non valida.` };
     }
     txStreams.push({
@@ -555,6 +674,7 @@ class VirtualSoundcardManager {
   private rtpTimer: NodeJS.Timeout | null = null;
   private arcSocket: dgram.Socket | null = null;
   private conmonSocket: dgram.Socket | null = null;
+  private nativeBridge: NativeAsioBridge | null = null;
   private warnings: string[] = [];
   private discovered = new Map<string, DiscoveredAes67Stream>();
   private opChain: Promise<unknown> = Promise.resolve();
@@ -648,7 +768,7 @@ class VirtualSoundcardManager {
           const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<PersistedSoundcardState>;
           const validated = validateVirtualSoundcardConfig(parsed.config);
           if (validated.ok) {
-            this.config = validated.config;
+            this.config = migrateLegacyAsioDefaults(validated.config);
           }
           this.arcDeviceName =
             typeof parsed.arcDeviceName === 'string' && isValidDanteLabel(parsed.arcDeviceName)
@@ -730,21 +850,32 @@ class VirtualSoundcardManager {
       asio.bridgeMode === 'wineasio_pipewire'
         ? linuxTools.wineasioInstalled
         : detectedDrivers.some((d) => d.toLowerCase() === asio.driverName.toLowerCase());
+    const nativeBridgeActive = Boolean(this.nativeBridge) && this.running;
     const notes: Record<AsioHostBridgeMode, string> = {
       flexasio_wasapi: driverInstalled
-        ? `Driver ${asio.driverName} rilevato nel registro ASIO di Windows. Il profilo FlexASIO generato configura il driver, ma l'audio RTP inviato da questa scheda e' generato internamente (silence/sine/pink) e non viene ancora catturato/inviato realmente dal driver ASIO.`
-        : `Driver ASIO "${asio.driverName}" NON presente nel registro ASIO di Windows. Installare FlexASIO (https://github.com/dechamps/FlexASIO) oppure selezionare uno dei driver rilevati. L'audio RTP di questa scheda e' generato internamente e non passa ancora dal driver ASIO.`,
+        ? `Driver ${asio.driverName} rilevato nel registro ASIO di Windows. FlexASIO e' un driver di terze parti legacy: il profilo TOML generato lo configura, ma l'audio RTP di questa scheda resta generato internamente (silence/sine/pink) e non passa dal driver. Per l'audio reale della DAW usare il driver ASIO nativo "Dante Virtual Soundcard ASIO".`
+        : `Driver ASIO "${asio.driverName}" NON presente nel registro ASIO di Windows. FlexASIO e' un driver di terze parti legacy e non viene fornito dal progetto. Selezionare la modalita' nativa "Dante Virtual Soundcard ASIO" (dante_vsc_asio.dll, incluso nel pacchetto Windows).`,
       wineasio_pipewire: linuxTools.wineasioInstalled
-        ? "WineASIO rilevato. Il bridge audio reale verso AES67 non e' ancora implementato in questo motore."
-        : 'WineASIO non installato su questo host (su Windows usare FlexASIO / WASAPI).',
-      native_dante_vs: "Il driver ASIO nativo DanteVSC non e' incluso in questa build: nessun DLL ASIO viene installato.",
+        ? "WineASIO rilevato. Il bridge audio reale verso AES67 non e' implementato per WineASIO: su Windows usare il driver ASIO nativo del progetto."
+        : 'WineASIO non installato su questo host (su Windows usare il driver ASIO nativo Dante Virtual Soundcard ASIO).',
+      native_dante_vs:
+        asio.driverName.toLowerCase() === 'dante virtual soundcard asio'
+          ? driverInstalled
+            ? nativeBridgeActive
+              ? "Driver ASIO nativo Dante Virtual Soundcard ASIO rilevato nel registro di Windows e bridge attivo: l'audio della DAW viene inoltrato via RTP verso i flussi Tx con sorgente 'Driver ASIO nativo' e i flussi Rx ricevuti vengono consegnati agli ingressi ASIO. Il trasporto verso la DAW e' RTP su loopback (nessun routing di rete esterno)."
+              : "Driver ASIO nativo rilevato, ma il bridge RTP non e' attivo: avviare la scheda virtuale per scrivere la configurazione del bridge e aprire le porte loopback."
+            : `Driver ASIO nativo "${asio.driverName}" non ancora registrato su questo host: dante_vsc_asio.dll viene installato e registrato (regsvr32) dall'installer Windows; senza registrazione la DAW non lo vede e il driver resta in modalita' loopback.`
+          : `Modalita' nativa selezionata ma nome driver personalizzato "${asio.driverName}": il driver incluso si registra come "Dante Virtual Soundcard ASIO".`,
     };
+    const isNative = asio.bridgeMode === 'native_dante_vs';
     return {
       bridgeMode: asio.bridgeMode,
       driverName: asio.driverName,
       driverInstalled,
       detectedDrivers,
-      audioBridgeImplemented: false,
+      audioBridgeImplemented: isNative,
+      bridgeActive: isNative ? nativeBridgeActive : false,
+      bridgeConfigPath: isNative ? (this.nativeBridge?.configPath ?? null) : null,
       note: notes[asio.bridgeMode],
     };
   }
@@ -851,10 +982,195 @@ class VirtualSoundcardManager {
     };
   }
 
+  private nativeBridgeEnabled(): boolean {
+    const asio = resolveAsioSafe(this.config);
+    return Boolean(asio.enabled) && asio.bridgeMode === 'native_dante_vs';
+  }
+
+  /**
+   * Apre il relay RTP loopback verso il driver ASIO nativo (dante_vsc_asio.dll) e scrive il
+   * file di configurazione che il driver legge all'avvio dello stream:
+   *  - renderSocket ascolta su 127.0.0.1:<renderPort> i pacchetti RTP inviati dalla DAW (TX del DLL);
+   *  - captureSocket invia su 127.0.0.1:<capturePort> i pacchetti RTP dei flussi Rx da consegnare alla DAW.
+   */
+  private async startNativeBridge(): Promise<void> {
+    if (!this.nativeBridgeEnabled()) return;
+    const asio = resolveAsioSafe(this.config);
+    const renderPort = resolveBridgePort('VSOUNDCARD_ASIO_RENDER_PORT', NATIVE_BRIDGE_DEFAULT_RENDER_PORT);
+    const capturePort = resolveBridgePort('VSOUNDCARD_ASIO_CAPTURE_PORT', NATIVE_BRIDGE_DEFAULT_CAPTURE_PORT);
+    const envConfigPath = process.env.DANTE_ASIO_CONFIG?.trim();
+    const configPath = envConfigPath || path.join(resolveSoundcardDataDir(), 'asio-bridge.json');
+    const payload: Aes67Encoding = 'L24';
+
+    const renderSocket = dgram.createSocket({ type: 'udp4' });
+    const captureSocket = dgram.createSocket({ type: 'udp4' });
+    const closeBoth = () => {
+      for (const s of [renderSocket, captureSocket]) {
+        try {
+          s.close();
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    const bound = await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (!settled) {
+          settled = true;
+          resolve(ok);
+        }
+      };
+      renderSocket.once('error', (err) => {
+        this.warnings.push(`ASIO nativo (render ${renderPort}): ${err.message}`);
+        done(false);
+      });
+      captureSocket.once('error', (err) => {
+        this.warnings.push(`ASIO nativo (capture ${capturePort}): ${err.message}`);
+        done(false);
+      });
+      renderSocket.bind(renderPort, '127.0.0.1', () => {
+        captureSocket.bind(0, '127.0.0.1', () => done(true));
+      });
+    });
+    if (!bound) {
+      closeBoth();
+      return;
+    }
+
+    const dllInputChannels = asio.inputChannels;
+    const dllOutputChannels = asio.outputChannels;
+    const bridge: NativeAsioBridge = {
+      renderSocket,
+      captureSocket,
+      renderPort,
+      capturePort,
+      configPath,
+      configWritten: false,
+      payload,
+      dllInputChannels,
+      dllOutputChannels,
+      captureSeq: Math.floor(Math.random() * 65535),
+      captureTs: 0,
+      captureSsrc: (hashStringToMsgId('dante-vsc-native-asio-capture') << 16) | 0xae67,
+      renderQueues: new Map(),
+      rxBaseInputs: new Map(),
+      lastRenderAtMs: 0,
+    };
+
+    renderSocket.on('message', (msg) => {
+      if (!this.nativeBridge) return;
+      const decoded = decodeRtpAudioPacket(msg);
+      if (!decoded) return;
+      if (decoded.header.payloadType !== NATIVE_BRIDGE_PAYLOAD_TYPE) return;
+      if (decoded.header.padding || decoded.header.extension) return;
+      const bytes = bytesPerSample(payload);
+      if (decoded.payload.length < dllOutputChannels * bytes) return;
+      const frames = Math.floor(decoded.payload.length / (dllOutputChannels * bytes));
+      const samples = decodeRtpPayloadToFloat32(decoded.payload, dllOutputChannels, payload);
+      for (const queue of bridge.renderQueues.values()) {
+        queue.push(samples, frames, dllOutputChannels);
+      }
+      bridge.lastRenderAtMs = Date.now();
+    });
+    renderSocket.on('error', (err) => {
+      this.warnings.push(`ASIO nativo (render ${renderPort}): ${err.message}`);
+    });
+    captureSocket.on('error', (err) => {
+      this.warnings.push(`ASIO nativo (capture ${capturePort}): ${err.message}`);
+    });
+
+    const config = {
+      backend: 'aes67',
+      tx_host: '127.0.0.1',
+      tx_port: renderPort,
+      rx_port: capturePort,
+      payload: payload.toLowerCase(),
+      input_channels: dllInputChannels,
+      output_channels: dllOutputChannels,
+      sample_rate: this.config.sampleRate,
+      ssrc: 1,
+      format: bridgePayloadForFormat(asio.sampleFormat),
+      buffer_size: asio.bufferSizeSamples,
+    };
+    try {
+      fs.mkdirSync(path.dirname(configPath), { recursive: true });
+      const tmp = `${configPath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(config, null, 2), 'utf8');
+      fs.renameSync(tmp, configPath);
+      bridge.configWritten = true;
+    } catch (err) {
+      this.warnings.push(`ASIO nativo: impossibile scrivere ${configPath}: ${(err as Error).message}`);
+      closeBoth();
+      return;
+    }
+
+    this.nativeBridge = bridge;
+  }
+
+  private stopNativeBridge(): void {
+    const bridge = this.nativeBridge;
+    if (!bridge) return;
+    this.nativeBridge = null;
+    for (const s of [bridge.renderSocket, bridge.captureSocket]) {
+      try {
+        s.close();
+      } catch {
+        // ignore
+      }
+    }
+    if (bridge.configWritten) {
+      try {
+        fs.rmSync(bridge.configPath, { force: true });
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /** Inoltra al driver ASIO nativo il PCM decodificato di un pacchetto RTP ricevuto su un flusso Rx. */
+  private forwardRxPacketToNativeBridge(cfg: VirtualRxStreamConfig, payload: Uint8Array): void {
+    const bridge = this.nativeBridge;
+    if (!bridge) return;
+    const base = bridge.rxBaseInputs.get(cfg.id);
+    if (base === undefined || base >= bridge.dllInputChannels) return;
+    const bytes = bytesPerSample(cfg.encoding);
+    if (payload.length < cfg.channels * bytes) return;
+    const frames = Math.floor(payload.length / (cfg.channels * bytes));
+    const samples = decodeRtpPayloadToFloat32(payload, cfg.channels, cfg.encoding);
+    const copyCh = Math.min(cfg.channels, bridge.dllInputChannels - base);
+    const outCh = bridge.dllInputChannels;
+    const maxFramesPerPacket = Math.max(1, Math.floor(NATIVE_BRIDGE_MAX_PAYLOAD_BYTES / (outCh * bytesPerSample(bridge.payload))));
+    for (let offset = 0; offset < frames; offset += maxFramesPerPacket) {
+      const chunkFrames = Math.min(maxFramesPerPacket, frames - offset);
+      const interleaved = new Float32Array(chunkFrames * outCh);
+      for (let f = 0; f < chunkFrames; f++) {
+        const src = (offset + f) * cfg.channels;
+        const dst = f * outCh + base;
+        for (let c = 0; c < copyCh; c++) interleaved[dst + c] = samples[src + c];
+      }
+      const packet = encodeRtpAudioPacket({
+        payloadType: NATIVE_BRIDGE_PAYLOAD_TYPE,
+        sequenceNumber: bridge.captureSeq,
+        timestamp: bridge.captureTs,
+        ssrc: bridge.captureSsrc,
+        encoding: bridge.payload,
+        samples: interleaved,
+      });
+      bridge.captureSeq = (bridge.captureSeq + 1) & 0xffff;
+      bridge.captureTs = (bridge.captureTs + chunkFrames) >>> 0;
+      bridge.captureSocket.send(packet, bridge.capturePort, '127.0.0.1', () => {
+        // Best-effort su loopback: se il driver non e' caricato il pacchetto viene scartato.
+      });
+    }
+  }
+
   private async startUnlocked(): Promise<void> {
     this.running = true;
     this.startedAt = new Date().toISOString();
 
+    await this.startNativeBridge();
     await this.startSapSocket();
     await this.startRxStreams();
     await this.startTxStreams();
@@ -895,6 +1211,7 @@ class VirtualSoundcardManager {
       clearInterval(this.sapTimer);
       this.sapTimer = null;
     }
+    this.stopNativeBridge();
 
     // Send RFC-2974 SAP delete announcements before closing sockets
     if (this.sapSocket && this.txRuntimes.length > 0) {
@@ -1131,6 +1448,10 @@ class VirtualSoundcardManager {
         levels: this.createSilentMeters(cfg.channels),
         lastMeterMs: 0,
       };
+      if (cfg.signalSource === 'native_driver' && this.nativeBridge) {
+        rt.nativeQueue = new PcmQueue(cfg.channels, cfg.sampleRate * 2);
+        this.nativeBridge.renderQueues.set(cfg.id, rt.nativeQueue);
+      }
 
       const ipBytes = rtpPacketIpSizeBytes(cfg.sampleRate, cfg.channels, cfg.encoding, cfg.packetTimeMs);
       if (ipBytes > 1500) {
@@ -1194,13 +1515,22 @@ class VirtualSoundcardManager {
           let sent = 0;
           let lastPayload: Uint8Array | null = null;
           while (currentNs >= rt.nextSendNs && sent < 16) {
-            const pcm = generatePcmFrameSamples(
-              samplesPerCh,
-              rt.cfg.channels,
-              rt.cfg.sampleRate,
-              rt.cfg.signalSource,
-              rt.genState
-            );
+            let pcm: Float32Array;
+            if (rt.cfg.signalSource === 'native_driver') {
+              if (rt.nativeQueue && this.nativeBridge) {
+                pcm = rt.nativeQueue.read(samplesPerCh, rt.cfg.channels);
+              } else {
+                pcm = new Float32Array(samplesPerCh * rt.cfg.channels);
+              }
+            } else {
+              pcm = generatePcmFrameSamples(
+                samplesPerCh,
+                rt.cfg.channels,
+                rt.cfg.sampleRate,
+                rt.cfg.signalSource,
+                rt.genState
+              );
+            }
             const packet = encodeRtpAudioPacket({
               payloadType: rt.cfg.payloadType,
               sequenceNumber: rt.sequenceNumber,
@@ -1283,6 +1613,14 @@ class VirtualSoundcardManager {
           active: false,
         };
         this.rxRuntimes.push(rt);
+        if (this.nativeBridge) {
+          const used = new Set(this.nativeBridge.rxBaseInputs.values());
+          let base = 0;
+          while (used.has(base)) base += cfg.channels;
+          if (base + cfg.channels <= this.nativeBridge.dllInputChannels) {
+            this.nativeBridge.rxBaseInputs.set(cfg.id, base);
+          }
+        }
 
         let settled = false;
         const done = () => {
@@ -1359,6 +1697,9 @@ class VirtualSoundcardManager {
               rt.levels = measurePcmPayloadLevels(decoded.payload, cfg.channels, cfg.encoding);
               rt.lastMeterMs = nowWall;
             }
+          }
+          if (!isDuplicate) {
+            this.forwardRxPacketToNativeBridge(cfg, decoded.payload);
           }
 
           const elapsedWall = nowWall - rt.bitrateWindowStartMs;
