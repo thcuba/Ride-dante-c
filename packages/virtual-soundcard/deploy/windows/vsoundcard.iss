@@ -77,7 +77,7 @@ Filename: "{sys}\wscript.exe"; Parameters: """{app}\start-vsoundcard.vbs"" -Port
 [UninstallRun]
 ; Arresta eventuale server attivo e rimuove tutte le regole firewall create dal setup
 Filename: "{sys}\regsvr32.exe"; Parameters: "/s /u ""{app}\drivers\dante_vsc_asio.dll"""; Flags: runhidden waituntilterminated; RunOnceId: "UnregDanteAsio"
-Filename: "{sys}\wscript.exe"; Parameters: """"{app}\start-vsoundcard.vbs"" -Port {#AppPort} -Stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopVscServer"
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\start-vsoundcard.vbs"" -Port {#AppPort} -Stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopVscServer"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""AES67 Virtual Soundcard - AES67 SAP (UDP 9875)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelVscSapRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""AES67 Virtual Soundcard - AES67 RTP (UDP 5004-5020)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelVscRtpRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""AES67 Virtual Soundcard - Dante ARC (UDP 4440)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelVscArcRule"
