@@ -2,7 +2,7 @@
 
 Modulo **esterno** e indipendente dal backend Node.js: realizza un driver audio per Windows che parla **ASIO 2.3** verso le DAW e, in parallelo, un driver kernel **WDM/PortCls WaveRT** che espone la scheda come endpoint di sistema (render + capture). L'obiettivo e' avere un unico modulo installabile che copra sia il flusso professionale ASIO sia il flusso WDM/MME/WASAPI del sistema operativo.
 
-> **Stato reale (non gonfiato):** l'ASIO DLL e il driver WDM compilano, l'ASIO e' coperto da test automatici; il driver WDM e' stato verificato solo in compilazione/validazione INF/catalogo, **non e' firmato e non e' stato installato su un sistema reale**. Il driver WDM attuale e' un endpoint virtuale silenzioso: il trasporto di rete e' implementato solo lato ASIO (vedi *Limiti*).
+> **Stato reale (non gonfiato):** l'ASIO DLL e il driver WDM compilano senza warning, l'ASIO e' coperto da test automatici; il driver WDM e' derivato dal campione Microsoft SysVAD e include un trasporto RTP/UDP in kernel (WSK). E' stato verificato in compilazione/link, `infverif`, `Inf2Cat` e ispezione degli import, ma **non e' firmato e non e' stato caricato ne' provato su un sistema reale**: il comportamento a runtime del trasporto kernel e' da verificare (vedi *Limiti*).
 
 ## Struttura
 
@@ -16,8 +16,13 @@ drivers/windows-dante-vsc/
     dante_asio.cpp              # Implementazione IASIO + IClassFactory + registrazione COM/registro ASIO
     dante_vsc_asio.def          # Export DLL: DllGetClassObject, DllCanUnloadNow, DllRegisterServer, DllUnregisterServer
   src/wdm/
-    dante_vsc_wdm.cpp           # Driver kernel: adattatore PortCls, miniporti WaveRT e Topologia, clock di posizione
-    dante_vsc_wdm.inf           # INF per dispositivo root-enumerated ROOT\DanteVirtualSoundcard
+    dante_transport.h/.cpp      # NUOVO: trasporto RTP/UDP in kernel via WSK (socket, thread TX, callback RX, ring, codec L16/L24)
+    adapter.cpp, sysvad.h, ...  # Derivati da Microsoft SysVAD (MS-PL): adattatore, miniporti WaveRT/Topologia, endpoint
+    EndpointsCommon/            # Miniporti WaveRT, stream, audio engine node e tabelle formati (derivati da SysVAD)
+    TabletAudioSample/          # Miniport topologia mic, tabelle formati capture, .rc (derivati da SysVAD)
+    dante_vsc_wdm.inf           # INF derivato da SysVAD per ROOT\DanteVirtualSoundcard
+    LICENSE-MS-PL.txt           # Licenza Microsoft Public License del codice SysVAD
+    THIRD_PARTY_NOTICES.md      # Provenienza, commit e elenco modifiche rispetto a SysVAD
   tests/
     test_core.cpp               # Test unitari del core (codec, ring, RTP, formati)
     test_asio_host.cpp          # Test host-side: carica la DLL come una DAW, esegue una sessione a callback
@@ -34,37 +39,44 @@ drivers/windows-dante-vsc/
 ## Architettura in breve
 
 ```
-            +-----------------------+         +----------------------------------+
-  DAW  ---> | dante_vsc_asio.dll    |         | dante_vsc_wdm.sys (kernel)       |
-  (ASIO)    | IASIO / IClassFactory |         | PortCls + PortWaveRT + Topology  |
-            |  impalcatura ASIO 2.3 |         |  buffer MDL (silenzio)           |
-            +----------+------------+         +----------------+-----------------+
+            +-----------------------+         +-------------------------------------+
+  DAW  ---> | dante_vsc_asio.dll    |         | dante_vsc_wdm.sys (kernel)          |
+  (ASIO)    | IASIO / IClassFactory |         | SysVAD (MS-PL) + dante_transport    |
+            |  impalcatura ASIO 2.3 |         | PortCls WaveRT + WSK UDP RTP        |
+            +----------+------------+         +------------------+------------------+
+                       |                                       |  render TX / capture RX
+              +--------v---------+                             |  (UDP unicast, L16/L24)
+              | audio_core       |                             |
+              | PCM, ring, RTP   |                             |
+              +--------+---------+                             |
                        |                                       |
-              +--------v---------+                    (futuro, non ancora
-              | audio_core       |                     collegato: trasporto
-              | PCM, ring, RTP   |                     di rete in kernel)
-              +--------+---------+
-                       |
-         loopback (eco) | aes67 (UDP RTP L16/L24, 48/96 kHz, pt 96)
-                       v
-              audio di rete / WDM endpoint di sistema
+         loopback (eco) | aes67 (UDP RTP L16/L24, pt 96)        |
+                       v                                       v
+                    audio di rete  <-------  stessa convenzione RTP (src/core/audio_core.h)
 ```
 
 - **ASIO DLL (user mode).** Esporta la class factory COM (`DllGetClassObject`) e l'entry point di registrazione (`DllRegisterServer`). `DllRegisterServer` scrive `HKLM\SOFTWARE\Classes\CLSID\{23463FA0-3DFF-423D-AE86-6F2EE4661A75}` (InprocServer32, Apartment) e `HKLM\SOFTWARE\ASIO\Dante Virtual Soundcard ASIO` con `CLSID` e `Description`: l'host ASIO la trova con il normale meccanismo COM. Tutte le chiamate dell'interfaccia `IASIO` sono implementate nello stile della specifica ASIO 2.x: `init`/`fini`, `getDriverName`, `getDriverVersion`, `getErrorMessage`, `start`/`stop`, `getChannels`, `getLatencies`, `getBufferSize`, `canSampleRate`/`getSampleRate`/`setSampleRate`, clock, `createBuffers`/`disposeBuffers`, `prepareToPlay`, buffer switch con callback/addBuffers, `setPosition`, `getSamplePosition`, controllo pannello, future/callback di stato.
 - **Core audio.** Conversioni PCM interi 16/24/32 bit e float32, ring lock-free a produttore/consumatore singolo, packetizer/depacketizer RTP conforme al formato di `packages/virtual-soundcard/src/aes67Engine.ts` (header 12 byte, payload type 96, campioni big-endian L16/L24, payload max 1200 byte, porta 5004).
 - **Backend ASIO.** `loopback` restituisce in capture cio' che viene suonato in output (utile per test e routing locale). `aes67` invia il render come RTP UDP verso `DANTE_ASIO_TX_HOST:DANTE_ASIO_TX_PORT` e riceve RTP sulla porta `DANTE_ASIO_RX_PORT` per il capture. Configurazione via variabili d'ambiente lette all'avvio del driver (`DANTE_ASIO_BACKEND`, `DANTE_ASIO_FORMAT`, `DANTE_ASIO_INPUT_CHANNELS`, `DANTE_ASIO_OUTPUT_CHANNELS`, `DANTE_ASIO_SAMPLE_RATE`, `DANTE_ASIO_PAYLOAD`, `DANTE_ASIO_TX_HOST`, `DANTE_ASIO_TX_PORT`, `DANTE_ASIO_RX_PORT`, `DANTE_ASIO_SSRC`).
-- **Driver WDM (kernel).** Unico file sorgente, stile PortCls/KMDF-miniport. `DriverEntry` crea il driver WDF in modalita' `WdfDriverInitNoDispatchOverride` (la dispatch la gestisce PortCls) e chiama `PcInitializeAdapterDriver`; `StartDevice` inizializza l'adattatore come `IAdapterPowerManagement`, crea i miniporti e registra quattro sottodispositivi: `WaveSpeaker` e `TopologySpeaker` (endpoint render), `WaveMic` e `TopologyMic` (endpoint capture), con le relative interfacce `KSCATEGORY_AUDIO/RENDER/CAPTURE/REALTIME/TOPOLOGY` e le connessioni fisiche topologia-flusso. Il miniport WaveRT negozia il formato (PCM 16/24/32 bit o float32, 1-2 canali, 44.1/48/88.2/96/176.4/192 kHz), assegna il buffer tramite MDL mappato in cache e un clock di posizione basato su `KeQueryPerformanceCounter`. Il buffer e' azzerato: il dispositivo suona e registra silenzio.
+- **Driver WDM (kernel).** Derivato dal campione Microsoft **SysVAD** (`audio/sysvad`, licenza MS-PL, vedi `THIRD_PARTY_NOTICES.md`): adattatore PortCls/KMDF con `DriverEntry` in `adapter.cpp`, miniporti WaveRT/Topologia e quattro sottodispositivi (`WaveSpeaker`/`TopologySpeaker` render, `WaveMic`/`TopologyMic` capture). Il generatore di tono dell'esempio e il salvataggio su disco del render sono stati **rimossi** e sostituiti da `dante_transport.cpp`:
+  - all'inizializzazione globale (`DanteTransportGlobalInit`) legge la configurazione dal registro e registra il provider **WSK** (`WskRegister`/`WskCaptureProviderNPI`, `netio.sys`);
+  - per ogni stream (`DanteTransportCreate`) crea un socket datagram AF_INET/UDP: il render fa `WskSendTo` da un thread di sistema verso `TxAddress:TxPort` con un pacchetto RTP ogni volta che il ring di trasmissione contiene abbastanza frame; la capture fa `WskBind` su `RxPort`, abilita `WSK_EVENT_RECEIVE_FROM` e copia i payload RTP validi (versione 2, payload type corrispondente, salto di CSRC/estensione/padding) nel ring di ricezione;
+  - `WriteBytes` (capture) riempie il buffer MDL con l'audio ricevuto (`DanteTransportFillCapture`, zero-fill se il ring e' vuoto); `ReadBytes` (render) preleva l'audio del buffer MDL e lo accoda al ring di trasmissione (`DanteTransportWriteRender`);
+  - il wire format e' quello di `src/core/audio_core.h`: header RTP fisso di 12 byte, PT 96 di default, PCM big-endian L16 o L24, payload massimo 1200 byte, marker sul primo pacchetto;
+  - il clock/posizione resta quello SysVAD basato su `KeQueryPerformanceCounter` (nessun aggancio PTP).
+  I formati esposti dall'host sono quelli delle tabelle SysVAD rimaste: render PCM 16-bit stereo 24/32/44.1/48/88.2/96 kHz, capture PCM 16-bit mono 8/11.025/16/22.05/24/32/44.1/48 kHz. Il trasporto rifiuta formati non PCM o con contenitore diverso da 16/24/32 bit, lasciando lo stream in silenzio.
+  - **Configurazione** (chiave `HKLM\SYSTEM\CurrentControlSet\Services\DanteVSC\Parameters`, letta all'avvio del driver; valori mancanti -> default): `TransportEnabled` (DWORD, 1; 0 disabilita il trasporto), `TxAddress` (SZ, `"127.0.0.1"`), `TxPort` (DWORD, 5004), `RxPort` (DWORD, 5004), `PayloadType` (DWORD, 96, 0..127), `PayloadEncoding` (SZ, `"L16"` oppure `"L24"`), `Ssrc` (DWORD, 1). L'INF dichiara la sezione `[DanteVSC_SA.NT.Parameters]` con questi default, cosi' la chiave viene creata all'installazione (comportamento non provato su Windows).
 
 ## Dipendenze e provenienza
 
-- Nessun codice di terze parti e' incluso nel modulo. L'ABI ASIO e' stato riscritto pulitamente da zero in `include/asio_abi.h` sulla base della specifica pubblica del formato binario; **l'ASIO SDK Steinberg non e' committato** ne' richiesto per la build.
+- **Il driver WDM (`src/wdm`) e' un'opera derivata da Microsoft SysVAD** (`microsoft/Windows-driver-samples`, `audio/sysvad`, commit `bc620750290b6bd463a8168ade5e54255ab9cac7`), distribuito sotto **Microsoft Public License (MS-PL)**: licenza in `src/wdm/LICENSE-MS-PL.txt`, elenco delle modifiche in `src/wdm/THIRD_PARTY_NOTICES.md`. Il trasporto `dante_transport.*` e' nuovo. `src/core`, `src/asio`, `include` e `tests` non contengono codice SysVAD.
+- L'ABI ASIO e' stato riscritto da zero in `include/asio_abi.h` sulla base della specifica pubblica del formato binario; **l'ASIO SDK Steinberg non e' committato** ne' richiesto per la build.
 - `teodly/inferno` e' stato studiato come riferimento di protocollo (Dante/AoIP, licenza GPL-style copyleft, Rust/Linux); nessun suo codice e' stato copiato.
 - `bondagit/aes67-linux-daemon` e' un progetto **gia' in C**, ma Linux-only (driver ALSA RAVENNA, netlink, REST/WebUI) e sotto licenza GPL: non e' riutilizzabile in un driver Windows. E' utile solo come riferimento concettuale per discovery/SAP/mDNS e RTP L16/L24.
-- Il driver WDM segue i pattern strutturali degli esempi Microsoft `sysvad/simpleaudiosample` (licenza MS-PL), senza copiarne il codice.
 
 ## Build
 
-Requisiti: Windows x64, Visual Studio Build Tools (MSVC x64, `vcvars64.bat`), Windows Driver Kit con header `km`, `wdf/kmdf/1.15`, `shared/ks.h` e librerie `portcls.lib`, `wdfdriverentry.lib`, ecc. (testato con WDK 10.0.26100.6584 e MSVC 19.x).
+Requisiti: Windows x64, Visual Studio Build Tools (MSVC x64, `vcvars64.bat`), Windows Driver Kit 10.0.26100 (header `km`, `wdf/kmdf/1.15`, librerie `portcls.lib`, `wdfdriverentry.lib`, `netio.lib`, ...) **e** Windows SDK 10.0.26100 installato (servono gli header condivisi come `ks.h`/`ws2def.h` e `um\x64\uuid.lib` per `NPI_WSK_INTERFACE_ID`). Testato con WDK 10.0.26100 (pacchetto NuGet estratto) e MSVC 14.52. Il codice kernel e' C++ (kernel-mode subset: niente STL/eccezioni, pool non paginato, IRQL).
 
 ```powershell
 # Dalla radice del modulo
@@ -73,7 +85,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -WdkDir "C:\Program
 
 Lo script rileva `vcvars64.bat` con `vswhere`, compila:
 1. `build\obj\dante_vsc_asio.dll` + `test_core.exe` + `test_asio_host.exe`;
-2. `build\wdm\dante_vsc_wdm.sys` con `cl /kernel` + `link /DRIVER /SUBSYSTEM:NATIVE /ENTRY:GsDriverEntry`;
+2. `build\wdm\dante_vsc_wdm.sys` con `cl /kernel` (tutti i sorgenti `src/wdm/*.cpp`) + `rc` + `link /DRIVER /SUBSYSTEM:NATIVE /ENTRY:GsDriverEntry` e `portcls.lib stdunk.lib netio.lib uuid.lib ...`;
 3. copia l'INF in `build\wdm`, lo stampa con `stampinf` (`-a amd64 -k 1.15`), lo verifica con `infverif` e genera con `Inf2Cat` un `dante_vsc_wdm.cat` **non firmato** valido solo come controllo di firmabilita' (signability test superato, nessun errore).
 
 Opzioni: `-Configuration Debug`, `-SkipKernel`, `-WdkDir` (oppure variabile d'ambiente `WDK_DIR`). Senza `-WdkDir` cerca il WDK in `%ProgramFiles(x86)%\Windows Kits\10`.
@@ -85,7 +97,7 @@ Opzioni: `-Configuration Debug`, `-SkipKernel`, `-WdkDir` (oppure variabile d'am
 | ASIO DLL | `build\obj\dante_vsc_asio.dll` | PE x64 user-mode, export COM/regsvr |
 | Test core | `build\obj\test_core.exe` | `audio_core: all tests passed` |
 | Test host ASIO | `build\obj\test_asio_host.exe` | `asio_host: all tests passed (41 callbacks in first session)` |
-| Driver kernel | `build\wdm\dante_vsc_wdm.sys` | PE x64 Native, importa `portcls.sys`, `ntoskrnl.exe`, `HAL.DLL` |
+| Driver kernel | `build\wdm\dante_vsc_wdm.sys` | PE x64 Native (~83 KB), compilazione/link senza warning; importa `portcls.sys`, `NETIO.SYS` (Wsk*), `ntoskrnl.exe`, `HAL.DLL`, `WDFLDR.SYS` |
 | INF | `build\wdm\dante_vsc_wdm.inf` | `infverif` senza segnalazioni |
 | Catalogo | `build\wdm\dante_vsc_wdm.cat` | non firmato (Inf2Cat signability: 0 errori, 0 warning) |
 
@@ -119,11 +131,12 @@ Verifica stato firma: `Get-AuthenticodeSignature build\wdm\dante_vsc_wdm.sys` e 
 
 ## Limiti dichiarati
 
-- **Non testato su macchina reale.** Compilazione, link, verifica INF, catalogo e test user-mode sono stati eseguiti; l'installazione (`regsvr32`, `devcon`, riproduzione/registrazione da Windows) non e' stata eseguita in questo ambiente (non amministratore, nessun certificato di firma). I bug di runtime del kernel sono quindi possibili.
-- **Driver WDM senza trasporto di rete.** Il `.sys` e' un endpoint WaveRT virtuale completo come impalcatura (formati, clock, topologia, buffer), ma il buffer e' silenzio e non e' collegato al backend AES67/RTP. Solo l'ASIO DLL trasporta audio reale (loopback o RTP UDP). Il collegamento kernel <-> rete e' il passo successivo.
-- **ASIO non ancora collegato al driver WDM.** I due percorsi condividono il core e il modello dati ma sono ancora due binari indipendenti; l'obiettivo "un modulo, due interfacce" richiede il bridge indicato sopra (oppure che il driver WDM esponga l'audio del core e la DLL ASIO lo usi come endpoint).
-- **Formati ASIO.** L'ASIO DLL usa il formato selezionato a runtime tramite `DANTE_ASIO_FORMAT` (default int32) con al massimo 64 canali e buffer potenza di due tra 32 e 2048 frame; l'host sceglie il formato in `createBuffers`.
-- **Multicast.** Il backend ASIO invia a un host unicast configurabile; non implementa join multicast, SAP/SDP, PTP o il protocollo nativo Dante. Per il multicast AES67 e' necessario estendere il backend (o instradare tramite il pacchetto `packages/virtual-soundcard`).
-- **Licenze e marchi.** *Dante* e' marchio registrato di Audinate Pty Ltd; il modulo e' indipendente e non affiliato ad Audinate.
+- **Non provato a runtime.** Compilazione, link, verifica INF, catalogo e test user-mode sono stati eseguiti; il caricamento del `.sys` (`devcon`, `testsigning`) e il traffico audio reale tramite gli endpoint WDM non sono stati provati in questo ambiente (non amministratore, nessuna firma, nessun dispositivo audio virtuale installato). Il trasporto kernel WSK e' nuovo e va considerato non testato sul campo: possibili bug di IRQL, concorrenza, gestione IRP o di binding.
+- **Trasporto WDM essenziale.** Solo UDP unicast/RTP con payload PCM L16 o L24, configurazione statica da registro letta al caricamento del driver; niente multicast, SAP/SDP, mDNS, PTP, discovery ne' protocollo nativo Dante/AoIP; il payload type non viene validato contro il PT SDP; niente RTCP; SSRC/sequence/timestamp sono generati localmente e non sincronizzati con il clock di sistema. La capture fa `WskBind` sulla stessa `RxPort` per ogni stream: un secondo stream di cattura simultaneo fallisce (resta in silenzio).
+- **Formati WDM limitati alle tabelle SysVAD rimaste** (render 16-bit stereo, capture 16-bit mono). Formati con contenitore a 32 bit sono accettati dal trasporto ma non esposti dall'host. Il buffer di render in eccesso rispetto al ring viene scartato; in mancanza di pacchetti la capture restituisce silenzio.
+- **Driver non firmato e non WHQL.** Il catalogo generato da `Inf2Cat` e' solo un test di firmabilita'. Senza firma attestation/WHQL o firma di test + `testsigning on` Windows x64 non carica il driver.
+- **ASIO e WDM indipendenti.** I due binari condividono solo il contratto wire (header RTP 12 byte, PT 96, L16/L24 big-endian, payload max 1200 byte, porta 5004 di default) e non si scambiano dati direttamente; il backend ASIO resta in user mode.
+- **Formati ASIO.** L'ASIO DLL usa il formato selezionato a runtime tramite `DANTE_ASIO_FORMAT` (default int32) con al massimo 64 canali e buffer potenza di due tra 32 e 2048 frame; l'host sceglie il formato in `createBuffers`. Il backend ASIO invia a un host unicast configurabile: niente multicast, SAP/SDP, PTP o protocollo Dante.
+- **Licenze e marchi.** Il driver WDM deriva da SysVAD ed e' soggetto a MS-PL. *Dante* e' marchio registrato di Audinate Pty Ltd; il modulo e' indipendente e non affiliato ad Audinate ne' a Microsoft.
 
 Vedi [`docs/ARCHITETTURA.md`](docs/ARCHITETTURA.md) per i dettagli di basso livello (layout delle interfacce, registro, flusso IRP, variabili d'ambiente, troubleshooting).

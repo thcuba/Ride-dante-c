@@ -2,12 +2,12 @@
 
 Questo documento descrive **come sono fatti davvero** i sorgenti di `drivers/windows-dante-vsc/`. Ogni affermazione e' stata riletta sul codice; dove il comportamento non e' stato provato a runtime viene detto esplicitamente.
 
-Il modulo contiene due binari indipendenti che condividono lo stesso sorgente `src/core/audio_core.*` (il core e' compilato solo nella DLL ASIO; il driver kernel non lo collega ancora):
+Il modulo contiene due binari indipendenti: la DLL ASIO usa `src/core/audio_core.*` (user mode), il driver kernel e' derivato da Microsoft SysVAD con un trasporto RTP/UDP proprio (`src/wdm/dante_transport.*`) che ripete lo stesso formato wire. La configurazione di default del trasporto e' dichiarata anche nell'INF (sezione `[DanteVSC_SA.NT.Parameters]`). I due binari non condividono codice compilato e non si scambiano dati direttamente:
 
 | Binario | Modalita' | File sorgente | Stato |
 | --- | --- | --- | --- |
 | `dante_vsc_asio.dll` | user mode (COM in-process) | `src/asio/dante_asio.cpp`, `src/asio/asio_backend.cpp`, `src/core/audio_core.cpp` | compila, testato con host ASIO simulato |
-| `dante_vsc_wdm.sys` | kernel mode (PortCls/KMDF) | `src/wdm/dante_vsc_wdm.cpp` | compila, INF e catalogo validati; mai caricato a runtime |
+| `dante_vsc_wdm.sys` | kernel mode (PortCls/KMDF, C++ kernel-mode, WSK) | `src/wdm/*.cpp` (SysVAD, MS-PL) + `src/wdm/dante_transport.cpp` (nuovo) | compila/linka senza warning, `infverif` OK, `Inf2Cat` 0 errori/0 warning; mai caricato ne' provato a runtime |
 
 ```text
 drivers/windows-dante-vsc/
@@ -16,8 +16,14 @@ drivers/windows-dante-vsc/
   src/asio/asio_backend.h/.cpp    backend "loopback" e "aes67" + lettura variabili d'ambiente
   src/asio/dante_asio.cpp         IASIO + IClassFactory + registrazione COM/registro ASIO
   src/asio/dante_vsc_asio.def     export DLL
-  src/wdm/dante_vsc_wdm.cpp       adattatore, miniport WaveRT, miniport Topologia, plumbing PnP
-  src/wdm/dante_vsc_wdm.inf       INF per ROOT\DanteVirtualSoundcard
+  src/wdm/adapter.cpp             derivato da SysVAD: DriverEntry, PnP, sottodispositivi, power
+  src/wdm/dante_transport.h/.cpp  NUOVO: trasporto RTP/UDP in kernel via WSK
+  src/wdm/EndpointsCommon/        derivati da SysVAD: miniport WaveRT, stream, audio engine node, tabelle formati
+  src/wdm/TabletAudioSample/      derivati da SysVAD: miniport topologia mic, tabelle capture, .rc
+  src/wdm/basetopo.*, common.*, sysvad.h, hw.*, kshelper.*, ...  derivati da SysVAD (vedi THIRD_PARTY_NOTICES.md)
+  src/wdm/dante_vsc_wdm.inf       INF derivato da SysVAD per ROOT\DanteVirtualSoundcard
+  src/wdm/LICENSE-MS-PL.txt       licenza MS-PL (SysVAD)
+  src/wdm/THIRD_PARTY_NOTICES.md   provenienza e modifiche rispetto a SysVAD
   tests/test_core.cpp             test unitari del core
   tests/test_asio_host.cpp        host ASIO simulato che carica la DLL reale
   scripts/*.ps1                   build, install-asio, install-driver, uninstall
@@ -202,138 +208,81 @@ Nota: i valori di canali, frequenza e formato vengono fissati alla costruzione d
 
 ---
 
-## 4. Driver WDM/PortCls WaveRT (`src/wdm/dante_vsc_wdm.cpp`)
+## 4. Driver WDM/PortCls WaveRT (`src/wdm/`, derivato da SysVAD + `dante_transport.*`)
 
-Sorgente unico (~1650 righe), stile miniport PortCls con entry point WDF. Nessuna dipendenza dal core audio: il driver **non collega** il buffer a nessun trasporto, il contenuto resta silenzio.
+Provenienza: il driver e' un'opera derivata da **Microsoft SysVAD** (`microsoft/Windows-driver-samples`, `audio/sysvad`, commit `bc620750290b6bd463a8168ade5e54255ab9cac7`, licenza **MS-PL**). Sono stati importati in `src/wdm/` solo i file necessari a un endpoint render e uno capture; la mappa completa di cosa e' invariato e cosa e' stato modificato e' in [`../src/wdm/THIRD_PARTY_NOTICES.md`](../src/wdm/THIRD_PARTY_NOTICES.md). Il vecchio driver clean-room (`dante_vsc_wdm.cpp`, buffer in silenzio) e' stato rimosso.
 
-### Sezioni e allocatori
+### Cosa arriva da SysVAD (invariato)
 
-- `DANTE_TAG 'CSVD'`, `DANTE_MAX_DEVS 4`.
-- `operator new`/`delete` (scalari, array, sized) sovraccaricati per usare `ExAllocatePool2(POOL_FLAG_NON_PAGED, ...)` / `ExFreePoolWithTag` con tag `DANTE_TAG`.
-- `#pragma code_seg("PAGE")` per la maggior parte del codice; `#pragma code_seg()` per `ResetPosition`, `UpdatePosition`, `GetPosition`, `SetState` (devono essere non paginati perche' chiamate a IRQL >= APC sotto spinlock); `#pragma code_seg("INIT")` per `DriverEntry`.
+- `EndpointsCommon/mintopo.cpp`, `speakertopo.cpp`, `TabletAudioSample/micintopo.cpp`, `basetopo.*`: miniporti di topologia (pin, connessioni, nodi) e infrastruttura comune.
+- `EndpointsCommon/MiniportAudioEngineNode.cpp`, `MiniportStreamAudioEngineNode.cpp`, `AudioModuleHelper.*`, `AudioModule0/1/2.h`: nodi di controllo dell'audio engine (volume, mute, meter) usati dal miniport WaveRT; le parti sideband (Bluetooth/APO/USB) restano escluse dai guard `SYSVAD_BTH_BYPASS`/`SYSVAD_USB_SIDEBAND`, non definiti nella build.
+- `common.*`, `hw.*`, `kshelper.*`, `NewDelete.*`, `simple.h`: adapter common (registro, stato degli stream, power), allocatori `new`/`delete` su pool non paginato (`ExAllocatePool2`/`ExFreePoolWithTag`).
+- `EndpointsCommon/minwavert.cpp`, `minwavertstream.cpp`, `speakertoptable.h`, `speakerwavtable.h`, `TabletAudioSample/micinwavtable.h`, `micintoptable.h`, `minipairs.h`, `UnittestData.h`: miniport WaveRT/stream e tabelle dei formati.
+- `adapter.cpp`, `sysvad.h`: `DriverEntry` (WDF + PortCls), PnP, installazione di render (`WaveSpeaker` + `TopologySpeaker`) e capture (`WaveMic` + `TopologyMic`), power management.
 
-### Entry point e PnP
+### Modifiche principali rispetto a SysVAD
 
-- `DriverEntry(DriverObject, RegistryPath)`:
-  1. `WDF_DRIVER_CONFIG_INIT(&config, WDF_NO_EVENT_CALLBACK)`; `config.DriverInitFlags |= WdfDriverInitNoDispatchOverride`; `config.DriverPoolTag = DANTE_TAG`;
-  2. `WdfDriverCreate(DriverObject, RegistryPath, WDF_NO_OBJECT_ATTRIBUTES, &config, WDF_NO_HANDLE)` (fallimento -> errore);
-  3. `PcInitializeAdapterDriver(DriverObject, RegistryPath, AddDevice)` (fallimento -> `WdfDriverMiniportUnload(WdfGetDriver())` ed errore);
-  4. salva `g_PcUnloadRoutine = DriverObject->DriverUnload`, poi `DriverObject->DriverUnload = DriverUnload`;
-  5. installa `DriverObject->MajorFunction[IRP_MJ_PNP] = PnpHandler`; `STATUS_SUCCESS`.
-- `AddDevice`: `PcAddAdapterDevice(DriverObject, PhysicalDeviceObject, StartDevice, DANTE_MAX_DEVS, 0)`.
-- `PnpHandler`: per `IRP_MN_REMOVE_DEVICE`, `IRP_MN_SURPRISE_REMOVAL`, `IRP_MN_STOP_DEVICE`, se l'estensione dispositivo ha `Adapter != NULL` chiama `Cleanup()` e `Release()`, azzera il puntatore; poi **sempre** `PcDispatchIrp(DeviceObject, Irp)`.
-- `DriverUnload`: chiama `g_PcUnloadRoutine(DriverObject)` se non nullo; se `WdfGetDriver() != NULL` chiama `WdfDriverMiniportUnload`.
-- `DANTE_DEVICE_EXTENSION`: `ULONG_PTR Reserved1[2]; PDEVICE_OBJECT PhysicalDeviceObject; PVOID Reserved2; PVOID Reserved3; CAdapter *Adapter; PVOID Reserved4; PVOID Reserved5;` (i campi riservati iniziali sono quelli attesi da PortCls).
-- `StartDevice(DeviceObject, Irp, ResourceList)`: `NewAdapter(...)` (allocazione non paginata) -> `QueryInterface(IID_IAdapterPowerManagement)` -> `adapter->Init(DeviceObject)` (salva `m_DeviceObject`, `m_PowerState = PowerDeviceD0`) -> `PcRegisterAdapterPowerManagement(PUNKNOWN(adapter), DeviceObject)` -> `adapter->InstallAllEndpoints(Irp)` (render: `TopologySpeaker` poi `WaveSpeaker`; capture: `TopologyMic` poi `WaveMic`); in caso di successo salva `extension->Adapter = adapter`.
+- **Catena audio reale al posto del tono.** In SysVAD la capture genera un tono sinusoidale e il render salva su disco; qui entrambi sono rimossi. `CMiniportWaveRTStream` possiede un `PDANTE_TRANSPORT m_pTransport`:
+  - creato in `Init()` con `DanteTransportCreate(&m_pTransport, &m_pWfExt->Format, m_bCapture)` dopo che il formato e il buffer DMA sono stati impostati; distrutto nel distruttore;
+  - `DanteTransportStart(m_pTransport)` quando lo stato diventa `KSSTATE_RUN` (e in ripresa da pausa), `DanteTransportStop` su `STOP`/`PAUSE`;
+  - nel percorso **capture** (`WriteBytes` del port stream) `DanteTransportFillCapture(m_pTransport, m_pDmaBuffer + bufferOffset, runWrite)` scrive nel buffer MDL i frame decodificati dal ring RX (o zeri se non ci sono dati);
+  - nel percorso **render** (`ReadBytes`) `DanteTransportWriteRender(m_pTransport, m_pDmaBuffer + bufferOffset, runWrite)` legge i frame dal buffer MDL e li accoda al ring TX.
+  Se il trasporto non e' disponibile (disabilitato, provider WSK assente, formato non supportato) `m_pTransport` resta `NULL` e lo stream si comporta come prima: silenzio in capture, audio scartato in render.
+- **Generatore di tono e salvataggio su disco rimossi**: le parti che in SysVAD riempivano il buffer con il tono o lo scaricavano su file sono state tolte da `minwavertstream.cpp`; al loro posto restano solo le chiamate al trasporto indicate sopra. Il timer di notifica e il calcolo di posizione QPC del campione sono invece rimasti (servono a emulare la cadenza del DMA e a far avanzare lo stream).
+- **Sideband/APO non compilati**: `minipairs.h` e' ridotto alle sole coppie render/capture; `common.cpp`, `minwavert.cpp`, `minwavertstream.cpp` conservano il codice Bluetooth/USB/APO di SysVAD, ma e' tutto dentro i guard `SYSVAD_BTH_BYPASS` / `SYSVAD_USB_SIDEBAND`, che `build.ps1` non definisce. `ContosoKeywordDetector.h` e il percorso keyword detector restano nel sorgente ma non sono raggiunti dall'endpoint ridotto.
+- **`adapter.cpp`**: in `DriverEntry`, dopo `WdfDriverCreate` e `GetRegistrySettings`, chiama `DanteTransportGlobalInit()` (non fatale se fallisce); in `DriverUnload` (e nel rollback di `DriverEntry`) chiama `DanteTransportGlobalShutdown()`.
 
-### `CAdapter`
+### Formati supportati
 
-Implementa `IAdapterPowerManagement` + `CUnknown`; `QueryInterface` supporta `IID_IUnknown` e `IID_IAdapterPowerManagement`.
+Le tabelle SysVAD rimaste espongono:
 
-- `PowerChangeState(NewState)`: `PAGED_CODE()`, salva solo `m_PowerState = NewState.DeviceState`. Nessuna gestione di D1/D2/D3 (niente sospensione/ripresa di stream o endpoint).
-- `QueryPowerChangeState` -> `STATUS_SUCCESS`; `QueryDeviceCapabilities` -> `STATUS_SUCCESS`.
-- `Cleanup()`: corpo **vuoto** (solo `PAGED_CODE()`). La deregistrazione dei sottodispositivi alla rimozione e' delegata a PortCls; `UnregisterSubdevice` viene usato solo per il rollback in `InstallEndpoint`.
-- `NewAdapter`/distruttore: `CUnknown` con riferimento iniziale 1.
+| Endpoint | Formati host (`IsFormatSupported`) |
+| --- | --- |
+| Render (WaveSpeaker, 2 canali) | PCM 16-bit, 2 ch, 24000 / 32000 / 44100 / 48000 / 88200 / 96000 Hz (formato di default dell'audio engine: 2 ch 44100 Hz 16-bit; mix: 2 ch 48000 Hz 16-bit) |
+| Capture (WaveMic, mono) | PCM 16-bit, 1 ch, 8000 / 11025 / 16000 / 22050 / 24000 / 32000 / 44100 / 48000 Hz |
 
-### Registrazione dei sottodispositivi
+Le tabelle contengono solo PCM 16-bit. Il trasporto accetta PCM (o `WAVE_FORMAT_EXTENSIBLE` con sottotipo PCM) con 1-8 canali, 1..384000 Hz, contenitore 16/24/32 bit e `nBlockAlign <= 512`, ma l'host WDM oggi negozia solo i formati in tabella (16-bit).
 
-`InstallSubdevice(Irp, Name, PortClassId, CreateMiniport, DeviceContext, Capture, OutPortUnknown)`:
+### `dante_transport.h/.cpp` ? trasporto RTP/UDP in kernel
 
-1. `PcGetPhysicalDeviceObject(m_DeviceObject, &pdo)`;
-2. `RtlInitUnicodeString(&reference, Name)` e `IoRegisterDeviceInterface(pdo, &KSCATEGORY_AUDIO, &reference, &symbolicLink)`: registra un'interfaccia di dispositivo con stringa di riferimento uguale al nome del sottodispositivo (`WaveSpeaker`, `TopologySpeaker`, ...); il `symbolicLink` viene liberato subito con `RtlFreeUnicodeString`;
-3. `PcNewPort(&port, PortClassId)` (`CLSID_PortWaveRT` per i wave, `CLSID_PortTopology` per le topologie);
-4. `CreateMiniport(...)` alloca il miniport non paginato con tag `DANTE_TAG`;
-5. `port->Init(m_DeviceObject, Irp, miniport, PUNKNOWN(this), NULL)`;
-6. `PcRegisterSubdevice(m_DeviceObject, Name, port)`;
-7. se richiesto `port->QueryInterface(IID_IUnknown, OutPortUnknown)`; poi rilascia port e miniport.
+Nuovo, ~1500 righe, C++ kernel-mode senza STL. Usa **WSK** (Winsock Kernel) in modalita' datagram; gli IRP WSK sono costruiti con `IoAllocateIrp(1, FALSE)` + `IoSetCompletionRoutine` e attesi in modo sincrono con un `KEVENT` (`DanteWaitIrp`). Le funzioni WSK sono esportate da `NETIO.SYS`; `NPI_WSK_INTERFACE_ID` da `uuid.lib`.
 
-`InstallEndpoint(Irp, TopologyName, WaveName, Capture)`: installa topologia e wave, poi `ConnectTopologies`; in caso di errore fa rollback con `UnregisterSubdevice` (`IID_IUnregisterSubdevice::UnregisterSubdevice(m_DeviceObject, Unknown)`) sui sottodispositivi gia' creati.
+**Configurazione (`DanteLoadConfig`)**: chiave `HKLM\SYSTEM\CurrentControlSet\Services\DanteVSC\Parameters`, letta con `IoOpenDriverRegistryKey` + `RtlQueryRegistryValues`; valori mancanti o non validi -> default.
 
-Connessioni fisiche (`PcRegisterPhysicalConnection`):
-
-- render: `g_RenderConnections = { {TopologyPin=0, WavePin=1, WAVE_TO_TOPOLOGY} }` -> `PcRegisterPhysicalConnection(DeviceObject, Wave, 1, Topology, 0)`;
-- capture: `g_CaptureConnections = { {TopologyPin=1, WavePin=0, TOPOLOGY_TO_WAVE} }` -> `PcRegisterPhysicalConnection(DeviceObject, Topology, 1, Wave, 0)`;
-- `DisconnectTopologies` usa `IID_IUnregisterPhysicalConnection::UnregisterPhysicalConnection` (chiamata solo nel rollback di `ConnectTopologies`).
-
-### Descrittori KS statici
-
-- `g_PcmDataRange`: `KSDATARANGE_AUDIO`, maggior formato AUDIO, sottotipo PCM, specificatore WAVEFORMATEX, `MaximumChannels=2`, `MinimumBitsPerSample=16`, `MaximumBitsPerSample=32`, frequenze 44100..192000.
-- `g_FloatDataRange`: AUDIO / IEEE_FLOAT / WAVEFORMATEX, 2 canali, 32 bit, 44100..192000.
-- `g_AnalogBridgeRange`: AUDIO / ANALOG / NONE (usata dai pin "bridge").
-- `g_SupportedRates = { 44100, 48000, 88200, 96000, 176400, 192000 }`.
-
-Pin (tutti i pin hanno `KSCATEGORY_AUDIO` come categoria; le strutture non hanno nodi ne' tabelle di automazione):
-
-| Filtro | Pin | Dataflow / comunicazione | DataRange |
+| Valore | Tipo | Default | Significato |
 | --- | --- | --- | --- |
-| Wave render (`g_WaveRenderDescriptor`) | 0 (host) | `KSPIN_DATAFLOW_IN`, `KSPIN_COMMUNICATION_SINK`, istanze 1/1 | `g_StreamDataRanges` (PCM + float) |
-| Wave render | 1 (bridge) | `KSPIN_DATAFLOW_OUT`, `KSPIN_COMMUNICATION_NONE`, istanze 0/0 | `g_BridgeDataRanges` |
-| Wave capture (`g_WaveCaptureDescriptor`) | 0 (bridge) | `KSPIN_DATAFLOW_IN`, `NONE`, 0/0 | bridge |
-| Wave capture | 1 (host) | `KSPIN_DATAFLOW_OUT`, `SINK`, 1/1 | stream |
-| Topologia speaker (`g_TopologySpeakerDescriptor`) | 0 | `KSPIN_DATAFLOW_IN`, `NONE`, 0/0 | bridge |
-| Topologia speaker | 1 | `KSPIN_DATAFLOW_OUT`, `NONE`, 0/0, categoria `KSNODETYPE_SPEAKER` | bridge |
-| Topologia mic (`g_TopologyMicDescriptor`) | 0 | `KSPIN_DATAFLOW_IN`, `NONE`, 0/0, categoria `KSNODETYPE_MICROPHONE_ARRAY` | bridge |
-| Topologia mic | 1 | `KSPIN_DATAFLOW_OUT`, `NONE`, 0/0 | bridge |
+| `TransportEnabled` | REG_DWORD | 1 | 0 disabilita il trasporto |
+| `TxAddress` | REG_SZ | `"127.0.0.1"` | IPv4 di destinazione del render (unicast) |
+| `TxPort` | REG_DWORD | 5004 | porta UDP di destinazione del render |
+| `RxPort` | REG_DWORD | 5004 | porta UDP di ascolto della capture (`INADDR_ANY`) |
+| `PayloadType` | REG_DWORD | 96 | payload type RTP, 0..127 |
+| `PayloadEncoding` | REG_SZ | `"L16"` | `"L16"` (2 byte/campione) o `"L24"` (3 byte/campione) sul wire |
+| `Ssrc` | REG_DWORD | 1 | SSRC RTP dei pacchetti inviati |
 
-Entrambi i descrittori wave usano la stessa `g_WaveConnections = { { PCFILTER_NODE, 0, PCFILTER_NODE, 1 } }`.
+**Ciclo di vita globale**: `DanteTransportGlobalInit` carica la config, chiama `WskRegister` con il client NPI e `WskCaptureProviderNPI` (attesa fino a 5 s) per ottenere `g_DanteProviderNpi` (client + dispatch). `DanteTransportGlobalShutdown` rilascia l'NPI e deregistra. Se la registrazione fallisce il driver carica comunque e gli stream restano silenziosi.
 
-### `CMiniportWaveRT`
+**`DanteTransportCreate(Out, Format, Capture)`**: ritorna sempre `STATUS_SUCCESS`; `*Out` e' `NULL` se il trasporto e' disabilitato/provider assente/formato rifiutato, altrimenti alloca (`POOL_FLAG_NON_PAGED`) la struct `DANTE_TRANSPORT` (ring `TxRing`/`RxRing` da 16384 frame wire ciascuno, `RxScratch` di 2048 byte, `Rundown` inizializzata con `ExInitializeRundownProtection`, `WakeEvent`, `RingLock` come `KSPIN_LOCK`); calcola `WireFrameBytes = canali * (2 o 3)`, `FramesPerPacket = 1200 / WireFrameBytes`. Quindi:
 
-`QueryInterface`: `IUnknown`, `IMiniport`, `IMiniportWaveRT`.
+1. `WskSocket(AF_INET, SOCK_DGRAM, IPPROTO_UDP, WSK_FLAG_DATAGRAM_SOCKET, ..., &g_DanteDatagramDispatch, ..., irp)`.
+2. `WskBind`: capture su `0.0.0.0:RxPort`; render su `0.0.0.0:0` (porta effimera).
+3. Capture: `WskControlSocket(WskSetOption, SO_WSK_EVENT_CALLBACK, SOL_SOCKET, &{NpiId=&NPI_WSK_INTERFACE_ID, EventMask=WSK_EVENT_RECEIVE_FROM})`, poi resta in attesa passiva. Buffer: `RxRing` (16384 frame wire) + `RxScratch` (2048 byte).
+4. Render: alloca `TxRing` + `PacketBuffer` (12 + 1200 byte) con MDL (`IoAllocateMdl` + `MmBuildMdlForNonPagedPool`); avvia con `PsCreateSystemThread` il thread di sistema `DanteWorkerThread` e ne prende un riferimento con `ObReferenceObjectByHandle(*PsThreadType)`.
+5. Su errore (failure path): `Stopping=1`, sveglia e attende il thread (`NtWaitForSingleObject`, dichiarato `extern "C" NTSYSAPI` perche' esportato con linkage C da `ntoskrnl.lib`), chiude il socket se allocato, libera MDL/buffer/struct.
 
-- Costruttore: copia `g_WaveRenderDescriptor` o `g_WaveCaptureDescriptor` in `m_FilterDescriptor` a seconda di `Capture`. `GetDescription` restituisce `&m_FilterDescriptor`. `Init` ignora i parametri e ritorna `STATUS_SUCCESS`.
-- `GetDeviceDescription`: azzera la struct e imposta `Master=TRUE`, `ScatterGather=TRUE`, `Dma32BitAddresses=TRUE`, `InterfaceType=PCIBus`, `MaximumLength=0xFFFFFFFF`. Sono valori dichiarativi: il dispositivo e' root-enumerated e non esiste hardware DMA dietro.
-- `NewStream(OutStream, OuterUnknown, Pin, Capture, DataFormat)`:
-  - `*OutStream = NULL`; se `Capture != m_Capture` -> `STATUS_INVALID_PARAMETER`;
-  - il pin deve essere quello host: 0 per il render, 1 per il capture (`Pin != hostPin` -> `STATUS_INVALID_PARAMETER`);
-  - `DanteValidateFormat(DataFormat)` (sotto);
-  - alloca `CStream` non paginato, `stream->AddRef()`, `stream->Init(this, OuterUnknown, Pin, Capture, DataFormat)` (che fa `m_Miniport->AddRef()`), se OK imposta `*OutStream` e fa un altro `AddRef`, poi `Release()`. Vedi *Limiti* per il conteggio dei riferimenti.
-- `DataRangeIntersection(PinId, DataRange, MatchingDataRange, OutputBufferLength, ResultantFormat, ResultantFormatLength)` (nota: `PinId` e `MatchingDataRange` sono **ignorati**; si usa `DataRange`, cioe' il range del client):
-  - se `DataRange` e' nullo o lo specificatore non e' `WAVEFORMATEX` -> `STATUS_NOT_IMPLEMENTED`;
-  - `requiredSize = sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE)`; con `OutputBufferLength == 0` scrive `*ResultantFormatLength = requiredSize` e ritorna `STATUS_BUFFER_OVERFLOW`; se il buffer e' piu' piccolo -> `STATUS_BUFFER_TOO_SMALL`;
-  - default: 2 canali, 16 bit, 48000 Hz, PCM;
-  - se `client->FormatSize >= sizeof(KSDATARANGE_AUDIO)` (range audio completo):
-    - PCM: se `MaximumBitsPerSample < 16` -> `STATUS_NO_MATCH`; sceglie **32** se il range copre 32, altrimenti **24** se copre 24, altrimenti **16**;
-    - IEEE_FLOAT: richiede che il range copra 32 bit (altrimenti `STATUS_NO_MATCH`), sceglie 32;
-    - altro sottotipo -> `STATUS_NO_MATCH`;
-    - `MaximumChannels == 0` -> `STATUS_NO_MATCH`; canali = 2 se `MaximumChannels >= 2` altrimenti 1;
-    - frequenza: scorre `g_SupportedRates` **partendo dalla piu' alta** (192000 -> 44100) e sceglie la prima compresa tra `MinimumSampleFrequency` e `MaximumSampleFrequency`; se nessuna -> `STATUS_NO_MATCH`;
-  - se invece il range e' piu' corto di `KSDATARANGE_AUDIO`: PCM -> 16 bit; IEEE_FLOAT -> 32 bit; altro -> `STATUS_NO_MATCH`; restano i default (2 canali, 48000 Hz);
-  - costruisce in `ResultantFormat`: `KSDATAFORMAT_WAVEFORMATEXTENSIBLE` con `FormatSize`, `MajorFormat=AUDIO`, `SubFormat`, `Specifier=WAVEFORMATEX`, `wFormatTag=WAVE_FORMAT_EXTENSIBLE`, `nChannels`, `nSamplesPerSec`, `wBitsPerSample=bits`, `nBlockAlign = channels * (bits/8)`, `nAvgBytesPerSec = rate * blockAlign`, `cbSize = sizeof(WAVEFORMATEXTENSIBLE)-sizeof(WAVEFORMATEX)`, `wValidBitsPerSample = bits`, `dwChannelMask = KSAUDIO_SPEAKER_STEREO` (2 canali) o `SPEAKER_FRONT_CENTER` (1 canale), `SubFormat`. `*ResultantFormatLength = requiredSize`, `STATUS_SUCCESS`.
-  - Per il PCM 24 bit il risultato e' un contenitore da 24 bit (3 byte/campione), non 24-in-32.
-- `DanteValidateFormat(DataFormat)`:
-  - non nullo; `FormatSize >= sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE)`; `MajorFormat == AUDIO`; `Specifier == WAVEFORMATEX`;
-  - `wFormatTag == WAVE_FORMAT_EXTENSIBLE`; `cbSize >= sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)`; `SubFormat` PCM o IEEE_FLOAT;
-  - `nChannels` in 1..2; `nSamplesPerSec` in `g_SupportedRates`;
-  - float: `wBitsPerSample == 32` e `wValidBitsPerSample` in `{0, 32}`; PCM: `wBitsPerSample` in `{16, 24, 32}` e `wValidBitsPerSample <= wBitsPerSample`;
-  - `nBlockAlign == nChannels * (wBitsPerSample / 8)` e `nAvgBytesPerSec == nSamplesPerSec * nBlockAlign`;
-  - ogni fallimento -> `STATUS_INVALID_PARAMETER`.
+**Thread di trasmissione (`DanteWorkerThread`)** (solo render): loop fino a `Stopping`; attende `WakeEvent` con timeout 4 ms; se `Started` e nel ring ci sono almeno `FramesPerPacket` frame: copia `FramesPerPacket` frame nel payload dopo l'header RTP, aggiorna l'header (V=2, marker=true solo sul primo pacchetto, PT, sequence number big-endian, timestamp RTP incrementato del numero di frame, SSRC), avanza il tail del ring con `RingLock` e invia con `WskSendTo(Socket, &WSK_BUF{PacketMdl, Offset=0, Length}, 0, &RemoteAddress, 0, NULL, 0, irp)`. La trasmissione e' fire-and-forget sul socket datagram; un invio fallito viene loggato (`DPF(D_VERBOSE)`).
 
-### `CMiniportTopology`
+**Callback di ricezione (`DanteReceiveEvent`)** (solo capture): acquisisce la rundown protection (`ExAcquireRundownProtection`), scorre la lista di `WSK_DATAGRAM_INDICATION`; per ognuna copia il datagramma in `RxScratch` (`MmGetSystemAddressForMdlSafe` + `RtlCopyMemory`, max 2048 byte) e, se `Started`: verifica `(byte0 & 0xC0) == 0x80` (RTP v2) e `(byte1 & 0x7F) == PayloadType`, salta i CSRC (`byte0 & 0x0F` * 4 byte) e l'header di estensione se presente (flag `0x10`, lunghezza in word di 32 bit), gestisce il padding (flag `0x20`, ultimo byte = conteggio byte da sottrarre), calcola i frame interi nel payload residuo e li accoda in `RxRing` (scarta il pacchetto se non c'e' spazio). Infine `ExReleaseRundownProtection`.
 
-`QueryInterface`: `IUnknown`, `IMiniport`, `IMiniportTopology`. `GetDescription` restituisce il descrittore statico (speaker o mic). `Init` ignora i parametri. `DataRangeIntersection` -> `STATUS_NOT_IMPLEMENTED`.
+**API verso lo stream**:
+- `DanteTransportStart`: sotto `RingLock`, se non gia' `Started` azzera gli indici TX/RX, per il render azzera sequence/timestamp e imposta il marker sul primo pacchetto, poi `Started=1` e sveglia il worker.
+- `DanteTransportStop`: sotto `RingLock` `Started=0` e indici a zero.
+- `DanteTransportWriteRender(Transport, Src, Frames)`: codifica i frame PCM del buffer MDL in wire L16/L24 big-endian nel `TxRing` (scarta quelli che non trovano posto) e sveglia il worker se c'e' almeno un pacchetto pronto.
+- `DanteTransportFillCapture(Transport, Dst, Frames)`: decodifica fino ai frame disponibili in `RxRing` nel formato del dispositivo (contenitore 16/24/32 bit, segno esteso, padding 24-in-32) e riempie d'zeri il resto.
+- `DanteTransportDestroy`: `Started=0`, `Stopping=1`, sveglia e attende la fine del thread, `ObDereferenceObject`, `ZwClose`, `ExWaitForRundownProtectionRelease` (in attesa di eventuale callback RX in corso), chiude il socket (`DanteCloseSocket` con IRP; se `IoAllocateIrp` fallisce lo segnala e non chiude il socket), libera MDL, buffer e struct.
 
-### `CStream` (`IMiniportWaveRTStream`)
+**Codec**: `DanteEncodeFrame`/`DanteDecodeFrame` leggono/scrivono campioni PCM con segno (little-endian lato dispositivo, big-endian lato wire) e convertono tra contenitore (16/24/32 bit) e wire (16 -> L16, 24 -> L24; 32-bit sul wire L16 usa i 16 bit piu' significativi). Byte-compatibile con `dante_vsc::aes67` di `src/core/audio_core.*` (header 12 byte, PT 96, payload max 1200 byte, marker sul primo pacchetto).
 
-Membri: `m_PortStream`, `m_Miniport` (con `AddRef` in `Init`), `m_Pin`, `m_Capture`, `m_State = KSSTATE_STOP`, `m_BufferMdl`, `m_Buffer`, `m_BufferSize`, `m_BytesPerSecond = wf->Format.nAvgBytesPerSec`, `m_PerfFrequency`, `m_TimeStamp`, `m_TimeCarry`, `m_ByteCarry`, `m_PlayOffset`, `m_WriteOffset`, `m_PositionLock` (`KeInitializeSpinLock`). `QueryInterface`: `IUnknown`, `IMiniportWaveRTStream`.
-
-- `SetFormat` -> `STATUS_NOT_SUPPORTED` (il formato si fissa alla creazione dello stream).
-- `GetHWLatency`: azzera `ChipsetDelay`, `CodecDelay`, `FifoSize`.
-- `GetPositionRegister` / `GetClockRegister` -> `STATUS_NOT_IMPLEMENTED` (nessun registro hardware).
-- `AllocateAudioBuffer(RequestedSize, AudioBufferMdl, ActualSize, OffsetFromFirstPage, CacheType)`:
-  - rifiuta con `STATUS_UNSUCCESSFUL` se `RequestedSize == 0`, non e' multiplo di `sizeof(LARGE_INTEGER)` o se un buffer e' gia' allocato;
-  - `m_PortStream->AllocatePagesForMdl(highAddress = MAXLONGLONG, RequestedSize)` (NULL -> `STATUS_UNSUCCESSFUL`);
-  - `m_PortStream->MapAllocatedPages(mdl, MmCached)` (NULL -> `FreePagesFromMdl` e `STATUS_INSUFFICIENT_RESOURCES`);
-  - `RtlZeroMemory(buffer, RequestedSize)`; sotto spinlock salva mdl/buffer/dimensione e azzera timestamp, carry e offset;
-  - restituisce `*AudioBufferMdl = mdl`, `*ActualSize = RequestedSize`, `*OffsetFromFirstPage = 0`, `*CacheType = MmCached`, `STATUS_SUCCESS`.
-  - Il buffer non viene mai scritto ne' letto dal driver: resta silenzio.
-- `FreeAudioBuffer(AudioBufferMdl, BufferSize)`: `UnmapAllocatedPages(m_Buffer, mdl)` + `FreePagesFromMdl(mdl)` se non nulli; sotto spinlock azzera mdl/buffer/dimensione/carry/offset. Non controlla che `AudioBufferMdl` coincida con `m_BufferMdl`.
-- `ResetPosition`: azzera timestamp, carry e offset.
-- `UpdatePosition(Qpc)` (non paginata): `now = KSCONVERT_PERFORMANCE_TIME(m_PerfFrequency.QuadPart, Qpc)` in unita' da 100 ns; `elapsed = (now - m_TimeStamp) + m_TimeCarry` (clamp a 0); `ms = elapsed / 10000`; `m_TimeCarry = elapsed % 10000`; `m_TimeStamp = now`; se `m_BufferSize == 0` o `m_BytesPerSecond == 0` esce; `scaled = m_BytesPerSecond * ms + m_ByteCarry`; `advance = scaled / 1000` byte; `m_ByteCarry = scaled % 1000`; `next = (m_WriteOffset + advance) % m_BufferSize`; `m_WriteOffset = m_PlayOffset = next`.
-- `GetPosition(KSAUDIO_POSITION*)`: sotto spinlock, se `m_State == KSSTATE_RUN` e il buffer esiste chiama `UpdatePosition(KeQueryPerformanceCounter(NULL))`; copia `m_PlayOffset` e `m_WriteOffset` (byte) e ritorna `STATUS_SUCCESS`. **Entrambi** gli offset sono mantenuti uguali e avanzano della stessa quantita' calcolata dal tempo trascorso: non c'e' un vero cursore di lettura/scrittura separato ne' gestione di underrun/overrun.
-- `SetState(State)`: `STOP` -> sotto spinlock `ResetPosition`; `ACQUIRE` -> nulla; `PAUSE` -> se lo stato precedente era `RUN` e il buffer esiste, aggiorna la posizione fino a ora; `RUN` -> legge `KeQueryPerformanceCounter(&m_PerfFrequency)`, azzera i carry e imposta `m_TimeStamp = KSCONVERT_PERFORMANCE_TIME(freq, qpc)`; altro -> `STATUS_INVALID_PARAMETER`. Infine `m_State = State`, `STATUS_SUCCESS`. Non invia notifiche di evento al client ne' implementa proprieta' KS di notifica (non ci sono callback `KSPROPERTY`).
-
----
+**Sincronizzazione**: `RingLock` e' uno spinlock `KSPIN_LOCK`; il worker invia senza tenere lo spinlock; il buffer MDL WDM viene letto/scritto nel contesto delle chiamate del port stream. Non esistono altri lock tra host WDM e trasporto: il clock di posizione WaveRT resta quello SysVAD basato su QPC (nessun aggancio a RTP/PTP).
 
 ## 5. INF (`src/wdm/dante_vsc_wdm.inf`)
 
@@ -362,7 +311,8 @@ INF di pacchetto driver per dispositivo root-enumerated, da installare con `devc
 | Test unitari core | `build\obj\test_core.exe` | `audio_core: all tests passed` |
 | Test host ASIO (carica la DLL via `LoadLibrary`+`DllGetClassObject`) | `build\obj\test_asio_host.exe build\obj\dante_vsc_asio.dll` | `asio_host: all tests passed (41 callbacks in first session)` |
 | Intestazione PE driver | `dumpbin /headers build\wdm\dante_vsc_wdm.sys` | PE x64, machine 8664, subsystem Native, entry `GsDriverEntry`; sezioni `.text .rdata .pdata .data .reloc INIT PAGE` |
-| Import del driver | `dumpbin /imports build\wdm\dante_vsc_wdm.sys` | solo `portcls.sys` (PcAddAdapterDevice, PcInitializeAdapterDriver, PcNewPort, PcRegisterSubdevice, PcRegisterPhysicalConnection, PcRegisterAdapterPowerManagement, PcDispatchIrp, PcGetPhysicalDeviceObject), `ntoskrnl.exe` (ExAllocatePool2, ExFreePool, ExFreePoolWithTag, KeInitializeSpinLock, KeAcquireSpinLockRaiseToDpc, KeReleaseSpinLock, IoRegisterDeviceInterface, RtlInitUnicodeString, RtlFreeUnicodeString), `HAL.DLL` (KeQueryPerformanceCounter) |
+| Compilazione/link driver | `cl /kernel` + `rc` + `link /DRIVER /SUBSYSTEM:NATIVE /ENTRY:GsDriverEntry` | `dante_vsc_wdm.sys` 83.456 byte, nessun warning MSVC/linker |
+| Import del driver | `dumpbin /imports build\wdm\dante_vsc_wdm.sys` | `portcls.sys`, `NETIO.SYS` (WskRegister, WskDeregister, WskCaptureProviderNPI, WskReleaseProviderNPI), `ntoskrnl.exe` (tra cui `NtWaitForSingleObject`, `PsCreateSystemThread`, `ObReferenceObjectByHandle`, `ExWaitForRundownProtectionRelease`, `IoAllocateIrp`, ...), `HAL.DLL`, `WDFLDR.SYS`; nessun import da DLL user-mode |
 | Stampa INF | `stampinf -f build\wdm\dante_vsc_wdm.inf -a amd64 -d <today> -v 1.0.0.0 -k 1.15` | eseguita (senza `-a amd64` la decorazione risulta errata) |
 | Validazione INF | `infverif /w build\wdm\dante_vsc_wdm.inf` | exit 0, nessuna segnalazione |
 | Firmabilita' catalogo | `Inf2Cat /driver:build\wdm /os:10_X64` | `Signability test complete. Errors: None Warnings: None`; genera `dante_vsc_wdm.cat` non firmato |
@@ -370,6 +320,7 @@ INF di pacchetto driver per dispositivo root-enumerated, da installare con `devc
 ### Verifiche **non** eseguite
 
 - Firma del pacchetto (nessun certificato disponibile) e caricamento su Windows: `bcdedit /set testsigning on`, `devcon install`, `regsvr2`/`regsvr32`, enumerazione degli endpoint in Windows Audio, riproduzione/cattura reale, stress test.
+- **Trasporto WDM a runtime**: nessun pacchetto RTP e' stato realmente inviato o ricevuto dal kernel; registrazione WSK, creazione socket, thread TX, callback RX, gestione power/rimozione, IRQL e concorrenza sono verificati solo per compilazione e revisione del codice. Da provare su macchina di test con firma di test e un peer RTP (es. `ffmpeg`/`gst-launch` o il core del modulo).
 - Test con una DAW reale collegata via ASIO; il test host esistente simula l'host e verifica il contratto della DLL con il backend loopback.
 - Prove su hardware di rete per il backend AES67 (i test del core coprono encode/decode RTP; il percorso socket UDP non e' coperto da test automatici).
 
@@ -379,21 +330,19 @@ INF di pacchetto driver per dispositivo root-enumerated, da installare con `devc
 
 Da considerare con onesta' prima di usare il modulo in produzione; i primi sono comportamenti deliberati, gli ultimi sono punti di codice che una revisione o un test reale deve confermare.
 
-1. **Il driver WDM non trasporta audio.** `CStream` alloca un buffer MDL azzerato e non lo legge ne' lo scrive; non esiste comunicazione tra `dante_vsc_wdm.sys` e il backend AES67/RTP (che vive solo nella DLL ASIO in user mode). L'endpoint WDM attuale e' quindi un'impalcatura silenziosa.
-2. **ASIO e WDM non sono collegati tra loro.** Sono due binari separati; condividono solo il linguaggio dei formati (PCM 16/24/32, float32, stessi tassi 44.1..192 kHz).
-3. **Il clock WDM e' virtuale.** `GetPosition` deriva gli offset dal QPC e dal tempo trascorso; non c'e' aggancio a PTP ne' sincronizzazione con il clock del backend ASIO. `PlayOffset` e `WriteOffset` sono sempre uguali.
-4. **Nessuna gestione di underrun/overrun lato WDM**: lo stato dell'audio (silenzi ripetuti o sovrascritture) non e' modellato perche' il buffer non viene toccato.
-5. **Nessuna gestione di alimentazione**: `PowerChangeState` salva solo lo stato; non ferma/riprende stream. `Cleanup()` e' vuota e si affida a PortCls per la deregistrazione.
-6. **`IoRegisterDeviceInterface` in `InstallSubdevice`**: viene registrata un'interfaccia `KSCATEGORY_AUDIO` con stringa di riferimento uguale al nome (`WaveSpeaker`, ecc.) in aggiunta a quanto fa `PcRegisterSubdevice`; il percorso `symbolicLink` viene liberato subito. Da verificare su PnP reale che non generi interfacce duplicate o inattese.
-7. **`GetDeviceDescription`** dichiara `Master/ScatterGather/Dma32BitAddresses/PCIBus` pur essendo un dispositivo virtuale senza DMA.
-8. **`NewStream`**: la sequenza `AddRef` iniziale (oggetto `CUnknown` creato con ref=1) + `*OutStream->AddRef()` + `Release()` lascia il conteggio a 2; se PortCls rilascia una sola volta lo stream non viene distrutto (possibile perdita di memoria, non verificata).
-9. **`DataRangeIntersection`** ignora `PinId` e `MatchingDataRange`; per range audio completi propone la frequenza piu' alta del range (non necessariamente quella preferita dall'host); per PCM 24 bit produce un contenitore da 3 byte/campione; `DanteValidateFormat` accetta contenitori da 32 bit con `wValidBitsPerSample` minore o uguale (incluso 24-in-32), ma `DataRangeIntersection` non lo propone mai.
-10. **INF**: `AddInterface` usa le categorie `KSCATEGORY_AUDIO` insieme alle sottocategorie; il binding degli endpoint e' dichiarato ma mai osservato a runtime.
-11. **`PAGED_CODE()` in `PowerChangeState`**: da confermare che PortCls la invochi sempre a IRQL PASSIVE_LEVEL come previsto.
-12. **Backend AES67**: solo unicast IPv4 (niente multicast/`IP_ADD_MEMBERSHIP`), niente DNS, niente SAP/SDP/PTP/RTCP/FEC, niente riordino pacchetti, payload solo L16/L24, pacchetti con extension/padding scartati, coda RX fissa di 96000 frame; se il mittente usa canali/payload diversi da quelli configurati la decodifica risulta errata.
-13. **Latenza ASIO**: la dichiarazione `getLatencies` riporta `bufferFrames`; l'output reale parte all'emissione della callback successiva (un blocco in piu'), e ci sono jitter del timer software e la coda del backend.
-14. **Timer software**: `timeBeginPeriod(1)` + sleep/`SwitchToThread`/`YieldProcessor`; non e' un clock sample-accurate come un driver hardware.
-15. **Formati ASIO**: solo varianti LSB (`ASIOSTInt16LSB`, `Int24LSB`, `Int32LSB`, `Float32LSB`), selezione a runtime con `DANTE_ASIO_FORMAT`; il driver non converte tra formati diversi da quello configurato.
+1. **Trasporto WDM essenziale e non provato a runtime.** Solo RTP/UDP unicast con PCM L16 o L24, configurato staticamente da registro all'avvio del driver. Niente multicast, SAP/SDP/mDNS, PTP, RTCP ne' protocollo nativo Dante; il payload type non viene negoziato; sequence/timestamp/SSRC sono generati localmente. Il binding della capture su `RxPort` (stessa porta per ogni stream) fa fallire un secondo stream di capture simultaneo. Il render in eccesso rispetto al ring TX viene scartato e la capture senza pacchetti restituisce silenzio. Tutto il percorso WSK e' da validare su macchina reale.
+2. **ASIO e WDM non sono collegati tra loro.** Sono due binari separati; condividono solo il formato wire (header RTP, PT 96, L16/L24, payload max 1200 byte) e le convenzioni di porta. Nessun bridge in-process tra di essi.
+3. **Il clock WDM e' virtuale.** `GetPosition` deriva gli offset dal QPC e dal tempo trascorso (eredita il modello SysVAD); non c'e' aggancio a PTP ne' al timestamp RTP in ricezione.
+4. **Nessuna gestione di underrun/overrun lato WDM oltre ai ring**: il jitter buffer RX e' un ring fisso di 16384 frame senza riordino ne' compensazione di drift.
+5. **Power management**: il percorso e' quello SysVAD (PoFx, `PowerChangeState`); la sospensione/ripresa con stream attivi e il trasporto non sono stati provati a runtime. `PowerChangeState` non ferma/riprende esplicitamente il trasporto.
+6. **Sessione di test mancante sul campo**: registrazione WSK, `WskSocket`/`WskBind` sincroni con IRP allocati a mano, `WskSendTo` dal thread di sistema, callback `WSK_EVENT_RECEIVE_FROM` a IRQL DISPATCH_LEVEL con spinlock, `ExWaitForRundownProtectionRelease` e `NtWaitForSingleObject` in `Destroy` sono ragionevoli ma non osservati in esecuzione; eventuali bug di IRQL, deadlock o use-after-free emergeranno solo con un test reale (verificatore standard, Driver Verifier, stress).
+7. **INF ed enumerazione**: l'INF e' derivato da SysVAD e adattato al nodo root `ROOT\DanteVirtualSoundcard`; `AddInterface`, binding degli endpoint, nome del servizio e installazione con `pnputil`/`devcon` non sono mai stati eseguiti su Windows.
+8. **Residui SysVAD nel sorgente**: restano simboli e nomi del campione (cartella `TabletAudioSample`, `ContosoKeywordDetector.h`, rami Bluetooth/USB non compilati, registro `GetRegistrySettings` che legge `DisableBthScoBypass`/`DisableUsbSideband`). `GetRegistrySettings` apre la chiave `Parameters` del servizio e, se non e' leggibile, `DriverEntry` fallisce con `Registry Configuration error`. L'INF ora dichiara `Parameters = DanteVSC_SA.NT.Parameters` con i valori di default del trasporto, cosi' la chiave `HKLM\SYSTEM\CurrentControlSet\Services\DanteVSC\Parameters` viene creata all'installazione; il comportamento di questa sezione INF non e' stato provato su Windows.
+9. **Formati**: le tabelle SysVAD rimaste espongono solo PCM 16-bit (render stereo 24-96 kHz, capture mono 8-48 kHz). Il trasporto accetta container 16/24/32 bit ma non e' raggiungibile dall'host WDM con formati diversi da quelli in tabella. La conversione 32-bit container <-> L16/L24 e' implementata ma non coperta da test.
+10. **Backend AES67**: solo unicast IPv4 (niente multicast/`IP_ADD_MEMBERSHIP`), niente DNS, niente SAP/SDP/PTP/RTCP/FEC, niente riordino pacchetti, payload solo L16/L24, pacchetti con extension/padding scartati, coda RX fissa di 96000 frame; se il mittente usa canali/payload diversi da quelli configurati la decodifica risulta errata.
+11. **Latenza ASIO**: la dichiarazione `getLatencies` riporta `bufferFrames`; l'output reale parte all'emissione della callback successiva (un blocco in piu'), e ci sono jitter del timer software e la coda del backend.
+12. **Timer software**: `timeBeginPeriod(1)` + sleep/`SwitchToThread`/`YieldProcessor`; non e' un clock sample-accurate come un driver hardware.
+13. **Formati ASIO**: solo varianti LSB (`ASIOSTInt16LSB`, `Int24LSB`, `Int32LSB`, `Float32LSB`), selezione a runtime con `DANTE_ASIO_FORMAT`; il driver non converte tra formati diversi da quello configurato.
 
 ---
 
@@ -405,6 +354,7 @@ Da considerare con onesta' prima di usare il modulo in produzione; i primi sono 
 - **`ASE_InvalidMode` in `setSampleRate`**: la frequenza non si cambia con buffer preparati; chiamare `disposeBuffers` o impostarla prima di `createBuffers`.
 - **`ASE_InvalidMode` in `stop()`/`disposeBuffers()`**: `stop()` senza buffer preparati e' considerato errore; `disposeBuffers()` senza buffer pure.
 - **Nessun audio udibile in loopback**: il loopback richiede che l'host legga i canali di input; l'output scritto nella callback N compare in input con un blocco di latenza (piu' un blocco di trasporto).
-- **Il driver WDM non compare in Windows**: non e' firmato; su x64 Windows rifiuta il caricamento. Serve firma attestation/WHQL o firma di test + `testsigning on`. Anche caricato, il dispositivo e' silenzio.
+- **Il driver WDM non compare in Windows**: non e' firmato; su x64 Windows rifiuta il caricamento. Serve firma attestation/WHQL o firma di test + `testsigning on`.
+- **Silenzio sugli endpoint WDM**: controllare che `HKLM\SYSTEM\CurrentControlSet\Services\DanteVSC\Parameters` esista con i valori desiderati (`TransportEnabled=1`, `TxAddress`, `TxPort`, `RxPort`, `PayloadType`, `PayloadEncoding`, `Ssrc`); il log `DPF` (build Debug, DebugView) riporta `DanteTransport: config ...`, `WSK provider captured` o l'errore `WskRegister`/`WskBind`/`WskSocket`. Il peer deve inviare/ricevere lo stesso PT e lo stesso encoding L16/L24 su quell'indirizzo e porta, perche' non c'e' negoziazione.
 - **Verifica firma**: `Get-AuthenticodeSignature build\wdm\dante_vsc_wdm.sys` e `...\dante_vsc_wdm.cat`.
 - **Rimozione**: `scripts\uninstall.ps1` (amministratore; per ASIO esegue `regsvr32.exe /s /u /n <dll>`). La DLL non esporta `DllInstall`: `regsvr32 /n /i` ripiega su `DllRegisterServer`, come usato da `scripts\install-asio.ps1`.

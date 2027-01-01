@@ -7,7 +7,7 @@
       build\obj\dante_vsc_asio.dll   driver ASIO (IASIO, COM, trasporto AES67/Dante in user mode)
       build\obj\test_core.exe        test unitari del core audio
       build\obj\test_asio_host.exe   test dell'host ASIO (carica la DLL e simula un host)
-      build\wdm\dante_vsc_wdm.sys    driver kernel WDM virtuale (render + capture WaveRT)
+      build\wdm\dante_vsc_wdm.sys    driver WDM derivato da Microsoft SysVAD (MS-PL) + trasporto RTP/WSK (dante_transport.cpp)
       build\wdm\dante_vsc_wdm.inf    INF predisposto per la firma (release\amd64)
       build\wdm\*.cat                catalogo non firmato generato da Inf2Cat (solo verifica)
 
@@ -112,19 +112,48 @@ if (-not $SkipKernel) {
     $wdfLib = Join-Path $WdkDir 'Lib\wdf\kmdf\x64\1.15'
     $sharedInc = $null
     foreach ($cand in @($WdkDir, 'C:\Program Files (x86)\Windows Kits\10')) {
-        if ($cand -and (Test-Path (Join-Path $cand "Include\$kmVer\shared\ks.h"))) { $sharedInc = Join-Path $cand "Include\$kmVer\shared"; break }
+        $s = Join-Path $cand "Include\$kmVer\shared"
+        if ($cand -and (Test-Path (Join-Path $s 'ks.h')) -and (Test-Path (Join-Path $s 'ws2def.h'))) { $sharedInc = $s; break }
     }
     foreach ($p in @($kmInc, $kmLib, $wdfInc, $wdfLib)) {
         if (-not (Test-Path $p)) { throw "WDK incompleto: manca $p" }
     }
-    if (-not $sharedInc) { throw "Header condivisi ks.h/ksmedia.h non trovati (Windows SDK $kmVer)" }
+    if (-not $sharedInc) { throw "Header condivisi ks.h/ws2def.h non trovati (serve il Windows SDK $kmVer oltre al WDK)" }
+    # uuid.lib (NPI_WSK_INTERFACE_ID) sta nelle librerie um del Windows SDK
+    $uuidLib = $null
+    foreach ($cand in @($WdkDir, 'C:\Program Files (x86)\Windows Kits\10')) {
+        if (-not $cand) { continue }
+        $u = Join-Path $cand "Lib\$kmVer\um\x64\uuid.lib"
+        if (Test-Path $u) { $uuidLib = $u; break }
+    }
+    if (-not $uuidLib) { throw "uuid.lib non trovata (serve il Windows SDK $kmVer oltre al WDK)" }
 
+    # Sorgenti: base SysVAD (adattata, senza sideband/savedata/tonegenerator) + trasporto RTP WSK.
+    $wdmSources = @(
+        'src\wdm\adapter.cpp',
+        'src\wdm\basetopo.cpp',
+        'src\wdm\common.cpp',
+        'src\wdm\hw.cpp',
+        'src\wdm\kshelper.cpp',
+        'src\wdm\dante_transport.cpp',
+        'src\wdm\EndpointsCommon\AudioModuleHelper.cpp',
+        'src\wdm\EndpointsCommon\MiniportAudioEngineNode.cpp',
+        'src\wdm\EndpointsCommon\MiniportStreamAudioEngineNode.cpp',
+        'src\wdm\EndpointsCommon\mintopo.cpp',
+        'src\wdm\EndpointsCommon\minwavert.cpp',
+        'src\wdm\EndpointsCommon\minwavertstream.cpp',
+        'src\wdm\EndpointsCommon\NewDelete.cpp',
+        'src\wdm\EndpointsCommon\speakertopo.cpp',
+        'src\wdm\TabletAudioSample\micintopo.cpp'
+    ) -join ' '
     $kopt = if ($Configuration -eq 'Debug') { '/Od /Zi' } else { '/O2' }
     $wdmCmd = @"
 cd /d "$moduleRoot"
-cl /nologo /c /kernel /W3 $kopt /D_AMD64_ /D_WIN32 /DUNICODE /D_UNICODE /DPC_IMPLEMENTATION /I "$kmInc" /I "$sharedInc" /I "$wdfInc" /Fo"$wdmDir\\" src\wdm\dante_vsc_wdm.cpp
+cl /nologo /c /kernel /W3 $kopt /D_AMD64_ /D_WIN32 /DUNICODE /D_UNICODE /DPC_IMPLEMENTATION /D_USE_WAVERT_ /D_NEW_DELETE_OPERATORS_ /DWINAPI_FAMILY=WINAPI_FAMILY_DESKTOP_APP /I "$kmInc" /I "$sharedInc" /I "$wdfInc" /I "$kmInc\crt" /I "$srcDir\wdm" /I "$srcDir\wdm\EndpointsCommon" /I "$srcDir\wdm\TabletAudioSample" /Fo"$wdmDir\\" $wdmSources
 if errorlevel 1 exit /b 1
-link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:GsDriverEntry /LIBPATH:"$kmLib" /LIBPATH:"$wdfLib" /OUT:"$wdmDir\dante_vsc_wdm.sys" /MAP:"$wdmDir\dante_vsc_wdm.map" "$wdmDir\dante_vsc_wdm.obj" portcls.lib stdunk.lib ksguid.lib wdmguid.lib libcntpr.lib ntoskrnl.lib ntstrsafe.lib BufferOverflowK.lib wdfdriverentry.lib wdfldr.lib wdm.lib
+rc /nologo /r /I "$kmInc" /I "$sharedInc" /fo "$wdmDir\TabletAudioSample.res" src\wdm\TabletAudioSample\TabletAudioSample.rc
+if errorlevel 1 exit /b 1
+link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:GsDriverEntry /LIBPATH:"$kmLib" /LIBPATH:"$wdfLib" /OUT:"$wdmDir\dante_vsc_wdm.sys" /MAP:"$wdmDir\dante_vsc_wdm.map" "$wdmDir\adapter.obj" "$wdmDir\basetopo.obj" "$wdmDir\common.obj" "$wdmDir\hw.obj" "$wdmDir\kshelper.obj" "$wdmDir\dante_transport.obj" "$wdmDir\AudioModuleHelper.obj" "$wdmDir\MiniportAudioEngineNode.obj" "$wdmDir\MiniportStreamAudioEngineNode.obj" "$wdmDir\mintopo.obj" "$wdmDir\minwavert.obj" "$wdmDir\minwavertstream.obj" "$wdmDir\NewDelete.obj" "$wdmDir\speakertopo.obj" "$wdmDir\micintopo.obj" "$wdmDir\TabletAudioSample.res" portcls.lib stdunk.lib ksguid.lib wdmguid.lib libcntpr.lib ntoskrnl.lib ntstrsafe.lib BufferOverflowK.lib wdfdriverentry.lib wdfldr.lib wdm.lib hal.lib wmilib.lib netio.lib "$uuidLib"
 if errorlevel 1 exit /b 1
 "@
     Write-Host '[dante-vsc] Compilazione driver WDM (kernel)...'
