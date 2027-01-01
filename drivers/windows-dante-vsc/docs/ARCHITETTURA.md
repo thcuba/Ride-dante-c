@@ -12,8 +12,8 @@ Il modulo contiene due binari indipendenti: la DLL ASIO usa `src/core/audio_core
 ```text
 drivers/windows-dante-vsc/
   include/asio_abi.h              ABI ASIO 2.3 clean-room (IASIO, struct, costanti, static_assert sui layout)
-  src/core/audio_core.h/.cpp      codec PCM, FloatRing SPSC, helper RTP/AES67
-  src/asio/asio_backend.h/.cpp    backend "loopback" e "aes67" + lettura variabili d'ambiente
+  src/core/audio_core.h/.cpp      codec PCM, FloatRing SPSC, helper RTP/AES67, codec nativo Dante (media, controllo flusso, keepalive)
+  src/asio/asio_backend.h/.cpp    backend "loopback", "aes67" e "dante" + lettura variabili d'ambiente
   src/asio/dante_asio.cpp         IASIO + IClassFactory + registrazione COM/registro ASIO
   src/asio/dante_vsc_asio.def     export DLL
   src/wdm/adapter.cpp             derivato da SysVAD: DriverEntry, PnP, sottodispositivi, power
@@ -90,7 +90,7 @@ CLSID_DanteAsioDriver = {23463FA0-3DFF-423D-AE86-6F2EE4661A75}
 | `canSampleRate(rate)` | `ASE_OK` se `rate` e' esattamente 44100, 48000, 88200, 96000, 176400 o 192000; altrimenti `ASE_NoClock`. |
 | `getSampleRate` | restituisce la frequenza corrente; `ASE_InvalidParameter` se il puntatore e' nullo. |
 | `setSampleRate(rate)` | se i buffer sono creati (`prepared_`): `ASE_InvalidMode` ("cannot change sample rate while buffers are prepared"). Frequenza non supportata: `ASE_NoClock` ("unsupported sample rate"). Altrimenti aggiorna e `ASE_OK`. |
-| `getClockSources` | una sola sorgente, indice 0, nome `"Dante internal / PTP-disciplined clock"`, `associatedChannel=-1`, `associatedGroup=-1`, `isCurrentSource=ASIOTrue`. Con `clocks==nullptr` scrive solo il numero (1). Se `*numSources < 1`: `ASE_InvalidParameter`. |
+| `getClockSources` | una sola sorgente, indice 0, nome `"Dante internal (host timer)"`: e' il timer di sistema, **non** un clock PTP disciplinato; `associatedChannel=-1`, `associatedGroup=-1`, `isCurrentSource=ASIOTrue`. Con `clocks==nullptr` scrive solo il numero (1). Se `*numSources < 1`: `ASE_InvalidParameter`. |
 | `setClockSource(ref)` | `ASE_OK` solo per `ref == 0`; qualunque altro valore `ASE_InvalidParameter`. |
 | `getSamplePosition` | legge gli atomici `position_` (campioni emessi) e `timestamp_ns_` (QPC in nanosecondi); entrambi in `lo`/`hi`. |
 | `getChannelInfo` | verifica `channel` in `[0, input_channels)` o `[0, output_channels)`; `isActive` e' `ASIOTrue` solo se i buffer sono creati, il canale e' stato incluso in `createBuffers` **e** la direzione ha almeno un canale attivo; `channelGroup=0`; `type` dipende da `DANTE_ASIO_FORMAT`; nomi `"Dante In 01".."Dante In 64"` / `"Dante Out 01".."Dante Out 64"`. |
@@ -121,7 +121,7 @@ CLSID_DanteAsioDriver = {23463FA0-3DFF-423D-AE86-6F2EE4661A75}
 
 ### Loop di streaming (`stream_loop`)
 
-- `start()` richiede `prepared_` (`ASE_InvalidMode` "start() without createBuffers()" se manca; "driver already started" se gia' attivo). Costruisce `BackendConfig` da canali/frequenza/buffer correnti, richiama `backend_config_from_env` (errore -> `ASE_HWMalfunction` con il messaggio), crea il backend (`loopback` o `aes67`), lo avvia (`false` -> `ASE_HWMalfunction` con l'errore del backend), alloca `decoded_`/`interleaved_` e lancia `std::thread` che esegue `stream_loop`. `ASE_OK`.
+- `start()` richiede `prepared_` (`ASE_InvalidMode` "start() without createBuffers()" se manca; "driver already started" se gia' attivo). Costruisce `BackendConfig` da canali/frequenza/buffer correnti, richiama `backend_config_from_env` (errore -> `ASE_HWMalfunction` con il messaggio), crea il backend (`loopback`, `dante` o `aes67`; default `loopback`), lo avvia (`false` -> `ASE_HWMalfunction` con l'errore del backend), alloca `decoded_`/`interleaved_` e lancia `std::thread` che esegue `stream_loop`. `ASE_OK`.
 - `stop()` ferma e joina il thread, ferma il backend; se i buffer non erano creati `ASE_InvalidMode` ("stop() without buffers"), altrimenti `ASE_OK`.
 - Il thread chiama `timeBeginPeriod(1)` e usa **scadenze assolute**: `next_deadline = start_ns + (samples_emitted * 1e9) / round(sample_rate)`; attende con `sleep_for` (aggiustando il residuo), poi `SwitchToThread` e infine `YieldProcessor` fino alla scadenza.
 - La **prima** callback scatta subito a `start_ns` (nessun pre-buffer di avvio).
@@ -160,7 +160,15 @@ Namespace `dante_vsc`.
 - `parse_rtp_header(data, size, hdr)`: richiede versione 2 e almeno 12 byte; calcola il numero di CSRC (`data[0] & 0x0f`) e restituisce `12 + 4*csrc` (o 0 se invalido).
 - `decode_rtp_payload(payload, payload_bytes, enc, channels, interleaved, max_frames)`: converte in float normalizzati; restituisce i frame decodificati (troncati a `max_frames`).
 - `StreamState { sequence=0, timestamp=0, ssrc=1, payload_type=96 }` e `packetize(state, enc, interleaved, channels, frames, out, out_capacity)`: imposta `marker` solo quando `sequence == 0`, calcola `max_frames = 1200 / (channels * sample_bytes)`, codifica **un** pacchetto con `min(frames, max_frames)` frame, incrementa `sequence` e `timestamp += n`. Restituisce `{total_bytes, frames_consumed, sequence}`; `total_bytes == 0` se non c'e' spazio o i parametri non sono validi.
-- Il driver ASIO **non** usa SAP/SDP, PTP, FEC, RTCP ne' il protocollo nativo Dante: e' RTP UDP non compresso in formato compatibile con `packages/virtual-soundcard`.
+- Il backend `aes67` **non** usa SAP/SDP, PTP, FEC, RTCP: e' RTP UDP non compresso in formato compatibile con `packages/virtual-soundcard`. Il protocollo nativo Dante (media + controllo flusso + keepalive) e' implementato a parte nel namespace `dante_vsc::dante` descritto sotto.
+
+### Codec nativo Dante (`dante_vsc::dante`)
+
+Implementazione clean-room ricavata dall'osservazione del wire format dei progetti di riferimento (netaudio, Unlicense; Inferno, GPL-3.0-or-later OR AGPL-3.0-or-later), senza copiarne codice. Tutto in `audio_core.h/.cpp`, senza dipendenze Winsock (testabile in `test_core`).
+
+- **Media**: `MediaEncoding { S16=2, S24=3, S32=4 }`; `MediaHeader { marker=0x02, seconds, subsec }`; pacchetto = 9 byte header (`0x02`, `seconds` u32 BE = `timestamp / sample_rate`, `subsec` u32 BE = `timestamp % sample_rate`) + payload PCM interleaved frame-major, big-endian, campioni interi a 16/24/32 bit. `encode_media_packet` valida parametri e payload <= `kMaxPayloadBytes` (1400); `parse_media_packet` richiede almeno 9 byte; `decode_media_payload` decodifica al massimo `max_frames` frame interi (`payload_bytes / (channels * sample_bytes)`), ignorando un eventuale residuo parziale. `float_to_s32`/`write_s16`/`write_s24` scalano per +/-2^N: -1.0 -> minimo esatto, +1.0 satura al massimo. `timestamp_to_seconds_subsec` / `timestamp_from_seconds_subsec` convertono fra posizione in campioni e coppia (secondi, subsecondi).
+- **Controllo flusso** (porta UDP 4455, revisione 0x1102): header comune di 10 byte big-endian `ControlHeader { revision=0x1102, declared_length, sequence, operation, result }`; `parse_control_header` richiede `declared_length == size` e 10..1400 byte. Operazioni: `0x0100` richiesta flusso (`build_flow_request`), `0x0101` stop (`build_flow_stop`), `0x0102` aggiornamento canali (`build_flow_update`, estensione Inferno). `build_flow_request` replica il layout di netaudio: hostname offset, sample rate, bit per campione, numero di slot, endpoint offset, ID canali (u16 BE), blocco estensione, nomi host/flusso e descrittore endpoint (8 byte: famiglia, trasporto, porta RX u16 BE, IP). Validazioni: nomi non vuoti, almeno un ID canale non nullo, 1..0x1000 canali, `bps` 2/3/4, `fpp` 2..256, porta non nulla, IP unicast non `0.0.0.0` e non multicast (>=224). `parse_allocation_reply` accetta solo `result == 1` (handle allocato) o bit `0x8000` (esiti dettagliati); gestisce `FlowHandle` di 6 byte non nullo, directory degli esiti per interfaccia, estensione con extent in word e array dei dettagli con controllo di allineamento/sovrapposizione/troncamento. `flow_handle_valid` accetta qualunque handle con almeno un byte non nullo. `is_reverse_keepalive` (datagramma vuoto o `"KEEPALIVE\0"` di 10 byte), `is_compact_keepalive` (`0x13 0x37`), `is_peer_keepalive` (entrambi).
+- Il codec e' coperto da `test_core` (`test_dante_media_codec`, `test_dante_flow_control`, `test_dante_keepalive_framing`). Il client di controllo (socket verso porta 4455, allocazione/stop flussi) **non** e' ancora collegato al backend: per ora il backend `dante` usa solo il codec media e i keepalive.
 
 ---
 
@@ -185,26 +193,36 @@ Interfaccia `AudioBackend`: `start(const BackendConfig&, std::string& error)`, `
 - `read_input`: legge dal ring fino a `min(frames, 2048)`. Se il ring e' vuoto o in underrun i frame mancanti restano a zero (il chiamante azzera). Non c'e' riordino ne' compensazione di jitter (solo la coda di 96000 frame); pacchetti persi = buchi di zeri.
 - Il capture usa `DANTE_ASIO_PAYLOAD` e `DANTE_ASIO_INPUT_CHANNELS` anche per decodificare: il mittente deve usare gli stessi parametri.
 
+### `dante` (`create_dante_backend`)
+
+Trasporto **media** nativo Dante unicast verso un peer configurato, senza discovery (mDNS/CMC), senza allocazione flussi sul control plane e senza clock PTP. Usa il codec `dante_vsc::dante` per i pacchetti media e per i keepalive; `DANTE_ASIO_TX_PORT`/`DANTE_ASIO_RX_PORT` fanno da porta media (default 4321). Il clock e' il timer di sistema (`steady_clock`).
+
+- `start`: valida canali in/out <= 8 (`"dante backend supports at most 8 channels per flow"`) e `dante_fpp` in 2..256 (`"invalid DANTE_ASIO_FPP (use 2..256)"`); con output attivo richiede payload `out_ch * bytes * fpp <= 1400` (`"DANTE_ASIO_FPP too large for the enabled output channels and encoding"`). Poi `WSAStartup`, socket TX UDP non bloccante legato a `INADDR_ANY:0` (errori `"cannot create Dante TX socket"`, `"cannot bind Dante TX socket"`, `"invalid DANTE_ASIO_TX_HOST (expected IPv4 address)"`), ring TX `FloatRing(out_ch, 96000)`, scratch `fpp*out_ch`, buffer pacchetto `9+1400`; con input attivo socket RX con `SO_REUSEADDR`, bind `INADDR_ANY:rx_port`, `SO_RCVTIMEO = 10 ms` (errori `"cannot create Dante RX socket"`, `"cannot bind Dante RX UDP port"`), ring RX `FloatRing(in_ch, 96000)`, `decode_scratch_` `in_ch*2048`. Avvia `tx_thread_` e/o `rx_thread_`. `stop()` ferma e joina i thread, chiude i socket, chiama `WSACleanup`, azzera i ring.
+- `tx_loop`: drena i datagrammi in arrivo sul socket TX; accetta come keepalive del peer solo quelli provenienti esattamente da `tx_host:tx_port` con contenuto `is_peer_keepalive` (vuoto, `"KEEPALIVE\0"`, `0x13 0x37`) e aggiorna `last_keepalive_ns_`. Il peer e' considerato vivo per 5 s iniziali senza keepalive (`kInitialKeepaliveGraceMs`), poi serve un keepalive ricevuto entro 4 s (`kKeepaliveTimeoutMs`); quando torna vivo il ring TX viene azzerato. La posizione in campioni deriva da `steady_clock` dall'avvio; `next_ts` viene allineato al prossimo multiplo di `fpp`; se il ritardo supera `kTxLatencyMs` (4 ms) o il peer e' indietro oltre la soglia di discontinuita' si riallinea. Quando `now_samples >= next_ts`, il timestamp del pacchetto e' `next_ts + kClockOffsetNs` (offset Inferno -500000 ns, circa -24 campioni a 48 kHz, limitato a >= 0), legge `fpp` frame dal ring TX (zeri se mancano), chiama `encode_media_packet` e invia con `sendto` al peer; `next_ts` avanza solo dopo un invio riuscito, altrimenti ritenta dopo 500 us.
+- `rx_loop`: `recvfrom` su buffer da 2048 B con timeout 10 ms; accetta solo pacchetti con header media valido, `marker == 0x02`, `subsec < sample_rate`, payload non vuoto e multiplo di `in_ch * sample_bytes`; decodifica fino a 2048 frame e li scrive nel ring RX. Ricorda l'ultimo mittente di media valido e, per 4 s dopo l'ultimo media ricevuto, invia al mittente `"KEEPALIVE\0"` (10 byte) ogni 250 ms (`kReverseKeepaliveHoldMs`, `kKeepaliveIntervalMs`).
+- `read_input`/`write_output`: leggono/scrivono il ring fino a `min(frames, 2048)`. Nessun riordino pacchetti ne' compensazione di jitter oltre alla coda da 96000 frame; `getLatencies` ASIO non e' stato tarato su questo backend.
+
 ### Configurazione da ambiente (`backend_config_from_env`)
 
 Valori letti con `GetEnvironmentVariableA` (max 511 caratteri), trimmando spazi/tab. Viene invocata due volte: nel costruttore del driver (solo per ricavare canali e frequenza iniziali; gli errori qui vengono ignorati) e in `start()` (dove gli errori diventano `ASE_HWMalfunction` riportato da `getErrorMessage`).
 
 | Variabile | Valori | Default | Errore se non valida |
 | --- | --- | --- | --- |
-| `DANTE_ASIO_BACKEND` | `loopback` o `aes67` | `loopback` | `unknown DANTE_ASIO_BACKEND (use loopback or aes67)` |
-| `DANTE_ASIO_INPUT_CHANNELS` | intero 0..64 | 16 | `invalid value for DANTE_ASIO_INPUT_CHANNELS` |
-| `DANTE_ASIO_OUTPUT_CHANNELS` | intero 0..64 | 16 | `invalid value for DANTE_ASIO_OUTPUT_CHANNELS` |
-| `DANTE_ASIO_TX_PORT` | intero 1..65535 | 5004 | `invalid value for DANTE_ASIO_TX_PORT` |
-| `DANTE_ASIO_RX_PORT` | intero 1..65535 | 5004 | `invalid value for DANTE_ASIO_RX_PORT` |
+| `DANTE_ASIO_BACKEND` | `loopback`, `aes67` o `dante` | `loopback` | `unknown DANTE_ASIO_BACKEND (use loopback, aes67 or dante)` |
+| `DANTE_ASIO_INPUT_CHANNELS` | intero 0..64 (backend `dante`: 0..8) | 16 | `invalid value for DANTE_ASIO_INPUT_CHANNELS`; per `dante` oltre 8: `dante backend supports at most 8 channels per flow` |
+| `DANTE_ASIO_OUTPUT_CHANNELS` | intero 0..64 (backend `dante`: 0..8) | 16 | `invalid value for DANTE_ASIO_OUTPUT_CHANNELS`; per `dante` oltre 8: `dante backend supports at most 8 channels per flow` |
+| `DANTE_ASIO_TX_PORT` | intero 1..65535 | 5004 (`dante`: 4321) | `invalid value for DANTE_ASIO_TX_PORT` |
+| `DANTE_ASIO_RX_PORT` | intero 1..65535 | 5004 (`dante`: 4321) | `invalid value for DANTE_ASIO_RX_PORT` |
 | `DANTE_ASIO_SSRC` | intero 1..0xFFFFFFFF | 1 | `invalid value for DANTE_ASIO_SSRC` |
 | `DANTE_ASIO_SAMPLE_RATE` | `atof` + `is_valid_sample_rate` | 48000 | `invalid DANTE_ASIO_SAMPLE_RATE` |
-| `DANTE_ASIO_TX_HOST` | stringa (validata in `Aes67Backend::start` come IPv4) | `127.0.0.1` | (in `start`: `invalid DANTE_ASIO_TX_HOST ...`) |
-| `DANTE_ASIO_PAYLOAD` | `l16`/`L16` o `l24`/`L24` | `l24` | `invalid DANTE_ASIO_PAYLOAD (use l16 or l24)` |
+| `DANTE_ASIO_TX_HOST` | stringa (validata in `start` come IPv4) | `127.0.0.1` | (in `start`: `invalid DANTE_ASIO_TX_HOST (expected IPv4 address)`) |
+| `DANTE_ASIO_PAYLOAD` | backend `dante`: `s16`/`S16`, `s24`/`S24`, `s31`/`S31`/`s32`/`S32`; altri backend: `l16`/`L16` o `l24`/`L24` (loopback accetta anche `s16`/`s24`/`s32`) | `l24` (`dante`: `s24`) | `invalid DANTE_ASIO_PAYLOAD (use s16, s24 or s32 for the dante backend)` oppure `invalid DANTE_ASIO_PAYLOAD (use l16 or l24; the dante backend uses s16, s24 or s32)` |
+| `DANTE_ASIO_FPP` | solo backend `dante`: intero 2..256 | 32 | `invalid DANTE_ASIO_FPP (use 2..256)`; con output attivo e payload oltre 1400 byte: `DANTE_ASIO_FPP too large for the enabled output channels and encoding` |
 | `DANTE_ASIO_FORMAT` | `int16`/`int24`/`int32`/`float32` | `int32` | nessuno: valori ignoti -> `int32` |
 
-Se entrambi i conteggi canali sono 0: `at least one ASIO channel must be enabled`. L'ordine di lettura fa si' che l'ultimo errore assegnato vinca; gli errori vengono comunque riportati come stringa in `start()`.
+Per il backend `dante` i default di porta (4321), payload (S24) e FPP (32) vengono impostati prima di applicare le variabili d'ambiente; `DANTE_ASIO_SAMPLE_RATE` resta 48000. Se entrambi i conteggi canali sono 0: `at least one ASIO channel must be enabled`. L'ordine di lettura fa si' che l'ultimo errore assegnato vinca; gli errori vengono comunque riportati come stringa in `start()`.
 
-Nota: i valori di canali, frequenza e formato vengono fissati alla costruzione dell'oggetto driver (al caricamento della DLL da parte dell'host); `setSampleRate` puo' cambiare la frequenza. Le variabili `DANTE_ASIO_BACKEND`/`TX_*`/`RX_*`/`PAYLOAD`/`SSRC` vengono invece rilette in `start()`.
+Nota: i valori di canali, frequenza e formato vengono fissati alla costruzione dell'oggetto driver (al caricamento della DLL da parte dell'host); `setSampleRate` puo' cambiare la frequenza. Le variabili `DANTE_ASIO_BACKEND`/`TX_*`/`RX_*`/`PAYLOAD`/`SSRC`/`FPP` vengono invece rilette in `start()`.
 
 ---
 
@@ -309,7 +327,7 @@ INF di pacchetto driver per dispositivo root-enumerated, da installare con `devc
 | --- | --- | --- |
 | Build completa + test | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1 -WdkDir <wdk> -RunTests` | riuscita, 0 errori |
 | Test unitari core | `build\obj\test_core.exe` | `audio_core: all tests passed` |
-| Test host ASIO (carica la DLL via `LoadLibrary`+`DllGetClassObject`) | `build\obj\test_asio_host.exe build\obj\dante_vsc_asio.dll` | `asio_host: all tests passed (41 callbacks in first session)` |
+| Test host ASIO (carica la DLL via `LoadLibrary`+`DllGetClassObject`) | `build\obj\test_asio_host.exe build\obj\dante_vsc_asio.dll` | `asio_host: all tests passed (40 callbacks in first session)` |
 | Intestazione PE driver | `dumpbin /headers build\wdm\dante_vsc_wdm.sys` | PE x64, machine 8664, subsystem Native, entry `GsDriverEntry`; sezioni `.text .rdata .pdata .data .reloc INIT PAGE` |
 | Compilazione/link driver | `cl /kernel` + `rc` + `link /DRIVER /SUBSYSTEM:NATIVE /ENTRY:GsDriverEntry` | `dante_vsc_wdm.sys` 83.456 byte, nessun warning MSVC/linker |
 | Import del driver | `dumpbin /imports build\wdm\dante_vsc_wdm.sys` | `portcls.sys`, `NETIO.SYS` (WskRegister, WskDeregister, WskCaptureProviderNPI, WskReleaseProviderNPI), `ntoskrnl.exe` (tra cui `NtWaitForSingleObject`, `PsCreateSystemThread`, `ObReferenceObjectByHandle`, `ExWaitForRundownProtectionRelease`, `IoAllocateIrp`, ...), `HAL.DLL`, `WDFLDR.SYS`; nessun import da DLL user-mode |
@@ -323,6 +341,8 @@ INF di pacchetto driver per dispositivo root-enumerated, da installare con `devc
 - **Trasporto WDM a runtime**: nessun pacchetto RTP e' stato realmente inviato o ricevuto dal kernel; registrazione WSK, creazione socket, thread TX, callback RX, gestione power/rimozione, IRQL e concorrenza sono verificati solo per compilazione e revisione del codice. Da provare su macchina di test con firma di test e un peer RTP (es. `ffmpeg`/`gst-launch` o il core del modulo).
 - Test con una DAW reale collegata via ASIO; il test host esistente simula l'host e verifica il contratto della DLL con il backend loopback.
 - Prove su hardware di rete per il backend AES67 (i test del core coprono encode/decode RTP; il percorso socket UDP non e' coperto da test automatici).
+- Prove con un dispositivo o software Dante reale per il backend `dante` (nessun test automatico dei thread/socket; il codec media, controllo flusso e keepalive e' coperto da `test_core`; `test_asio_host` esercita la DLL solo con il backend `loopback`).
+- Negoziazione flussi sul control plane Dante (UDP 4455), discovery mDNS/CMC e sincronizzazione PTP: non implementate nel backend, solo codec per richiesta/stop/update e parsing delle risposte di allocazione.
 
 ---
 
@@ -340,6 +360,7 @@ Da considerare con onesta' prima di usare il modulo in produzione; i primi sono 
 8. **Residui SysVAD nel sorgente**: restano simboli e nomi del campione (cartella `TabletAudioSample`, `ContosoKeywordDetector.h`, rami Bluetooth/USB non compilati, registro `GetRegistrySettings` che legge `DisableBthScoBypass`/`DisableUsbSideband`). `GetRegistrySettings` apre la chiave `Parameters` del servizio e, se non e' leggibile, `DriverEntry` fallisce con `Registry Configuration error`. L'INF ora dichiara `Parameters = DanteVSC_SA.NT.Parameters` con i valori di default del trasporto, cosi' la chiave `HKLM\SYSTEM\CurrentControlSet\Services\DanteVSC\Parameters` viene creata all'installazione; il comportamento di questa sezione INF non e' stato provato su Windows.
 9. **Formati**: le tabelle SysVAD rimaste espongono solo PCM 16-bit (render stereo 24-96 kHz, capture mono 8-48 kHz). Il trasporto accetta container 16/24/32 bit ma non e' raggiungibile dall'host WDM con formati diversi da quelli in tabella. La conversione 32-bit container <-> L16/L24 e' implementata ma non coperta da test.
 10. **Backend AES67**: solo unicast IPv4 (niente multicast/`IP_ADD_MEMBERSHIP`), niente DNS, niente SAP/SDP/PTP/RTCP/FEC, niente riordino pacchetti, payload solo L16/L24, pacchetti con extension/padding scartati, coda RX fissa di 96000 frame; se il mittente usa canali/payload diversi da quelli configurati la decodifica risulta errata.
+10b. **Backend `dante`**: solo media unicast verso `DANTE_ASIO_TX_HOST:DANTE_ASIO_TX_PORT` (default UDP 4321) e ricezione unicast su `DANTE_ASIO_RX_PORT`; niente discovery mDNS/CMC, niente allocazione/stop flussi sul control plane UDP 4455 (il codec c'e' ma non e' collegato), niente PTP (clock `steady_clock` di sistema), niente multicast ne' DNS; fino a 8 canali per flusso, payload S16/S24/S32 big-endian, FPP 2..256 con payload <= 1400 byte; il TX accetta il peer solo se i keepalive arrivano esattamente da `tx_host:tx_port` e tace se non arrivano keepalive; il RX ricorda solo l'ultimo mittente di media valido; niente riordino pacchetti ne' compensazione jitter oltre al ring da 96000 frame; non qualificato con Dante Controller o hardware reale.
 11. **Latenza ASIO**: la dichiarazione `getLatencies` riporta `bufferFrames`; l'output reale parte all'emissione della callback successiva (un blocco in piu'), e ci sono jitter del timer software e la coda del backend.
 12. **Timer software**: `timeBeginPeriod(1)` + sleep/`SwitchToThread`/`YieldProcessor`; non e' un clock sample-accurate come un driver hardware.
 13. **Formati ASIO**: solo varianti LSB (`ASIOSTInt16LSB`, `Int24LSB`, `Int32LSB`, `Float32LSB`), selezione a runtime con `DANTE_ASIO_FORMAT`; il driver non converte tra formati diversi da quello configurato.
@@ -349,7 +370,8 @@ Da considerare con onesta' prima di usare il modulo in produzione; i primi sono 
 ## 8. Troubleshooting
 
 - **L'host ASIO non vede il driver**: verificare di aver eseguito `regsvr32` o `install-asio.ps1` come amministratore e che esistano `HKLM\SOFTWARE\ASIO\Dante Virtual Soundcard ASIO` (valori `CLSID` e `Description`) e `HKEY_CLASSES_ROOT\CLSID\{23463FA0-3DFF-423D-AE86-6F2EE4661A75}\InprocServer32`. La DLL non e' firmata con Authenticode, ma COM in-process non richiede firma.
-- **`start()` fallisce con `ASE_HWMalfunction`**: chiamare `getErrorMessage`; di solito e' un `DANTE_ASIO_*` non valido (es. porta occupata, `TX_HOST` non IPv4, porta RX gia' in uso, valore fuori range). Con backend `aes67` la porta RX 5004 su `0.0.0.0` puo' essere in conflitto con altri processi; `SO_REUSEADDR` e' impostato ma il bind puo' comunque fallire.
+- **`start()` fallisce con `ASE_HWMalfunction`**: chiamare `getErrorMessage`; di solito e' un `DANTE_ASIO_*` non valido (es. porta occupata, `TX_HOST` non IPv4, porta RX gia' in uso, valore fuori range). Con backend `aes67` la porta RX 5004 su `0.0.0.0` puo' essere in conflitto con altri processi; `SO_REUSEADDR` e' impostato ma il bind puo' comunque fallire. Per il backend `dante` controllare `DANTE_ASIO_INPUT_CHANNELS`/`OUTPUT_CHANNELS` (max 8), `DANTE_ASIO_FPP` (2..256) e che il payload per pacchetto non superi 1400 byte; la porta RX default e' 4321.
+- **Il backend `dante` non trasmette**: il peer deve inviare keepalive (`"KEEPALIVE\0"`, datagramma vuoto o `0x13 0x37`) da `DANTE_ASIO_TX_HOST:DANTE_ASIO_TX_PORT`; senza keepalive il TX trasmette solo nei primi 5 secondi. Il backend non negozia flussi con un dispositivo Dante: va usato verso un peer che parla lo stesso formato media/keepalive.
 - **Silenzio in cattura, `isActive` falso**: `getChannelInfo` riporta `isActive=ASIOTrue` solo per canali inclusi in `createBuffers` e solo dopo `createBuffers`. Il test host deve chiamare `init` -> `setSampleRate`/`createBuffers` -> `start`.
 - **`ASE_InvalidMode` in `setSampleRate`**: la frequenza non si cambia con buffer preparati; chiamare `disposeBuffers` o impostarla prima di `createBuffers`.
 - **`ASE_InvalidMode` in `stop()`/`disposeBuffers()`**: `stop()` senza buffer preparati e' considerato errore; `disposeBuffers()` senza buffer pure.
