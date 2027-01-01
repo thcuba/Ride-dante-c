@@ -574,7 +574,7 @@ export function SystemHubView({ devices, onImportXmlText, onNotify }: SystemHubV
                 className="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#2B3340] bg-white dark:bg-[#0D1117] text-slate-900 dark:text-[#E6EDF3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60" autoComplete="off" >
                 <option value="pipewire">PipeWire (Linux x86_64)</option>
                 <option value="jack">JACK / pw-jack (Linux)</option>
-                <option value="windows_asio_wasapi">Windows WASAPI / FlexASIO</option>
+                <option value="windows_asio_wasapi">Windows ASIO nativo (Dante Virtual Soundcard ASIO)</option>
               </select>
             </label>
             <label className="space-y-1">

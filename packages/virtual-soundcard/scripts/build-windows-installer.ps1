@@ -16,6 +16,7 @@ param(
   [int]$Port = 3001,
   [switch]$SkipBundledNode,
   [switch]$SkipNpmBuild,
+  [switch]$SkipDriverBuild,
   [string]$SignCertPath = '',
   [string]$SignCertPassword = ''
 )
@@ -105,6 +106,28 @@ try {
 } finally {
   Pop-Location
 }
+
+# 2b. Driver ASIO nativo (dante_vsc_asio.dll): compilato dai sorgenti del repository e incluso nello stage
+$DriversRoot = Resolve-Path (Join-Path $PkgRoot '..\..\drivers\windows-dante-vsc')
+$DriverDll = Join-Path $DriversRoot 'build\obj\dante_vsc_asio.dll'
+if (-not $SkipDriverBuild) {
+  $DriverBuildScript = Join-Path $DriversRoot 'scripts\build.ps1'
+  if (-not (Test-Path $DriverBuildScript)) {
+    throw "Script di build del driver ASIO nativo non trovato: $DriverBuildScript"
+  }
+  Write-Host "[INFO] Compilazione driver ASIO nativo (dante_vsc_asio.dll)..." -ForegroundColor Cyan
+  & $DriverBuildScript -SkipKernel
+  if ($LASTEXITCODE -ne 0) {
+    throw "Build del driver ASIO nativo fallita (codice $LASTEXITCODE)."
+  }
+}
+if (-not (Test-Path $DriverDll)) {
+  throw "Driver ASIO nativo mancante: $DriverDll (eseguire drivers\windows-dante-vsc\scripts\build.ps1 -SkipKernel)."
+}
+$StageDrivers = Join-Path $StageDir 'drivers'
+New-Item -ItemType Directory -Path $StageDrivers -Force | Out-Null
+Copy-Item -Path $DriverDll -Destination (Join-Path $StageDrivers 'dante_vsc_asio.dll') -Force
+Write-Host "[INFO] Driver ASIO nativo incluso nello stage: drivers\dante_vsc_asio.dll" -ForegroundColor Cyan
 
 # 3. Runtime Node.js 22 portatile (con verifica SHA-256 ufficiale)
 if (-not $SkipBundledNode) {

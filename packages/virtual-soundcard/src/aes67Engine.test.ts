@@ -22,6 +22,7 @@ import {
   isValidAes67SessionName,
   isValidAsioDriverName,
   isValidRtpPort,
+  decodeRtpPayloadToFloat32,
   measurePcmPayloadLevels,
   parseAes67Sdp,
   rtpPacketIpSizeBytes,
@@ -326,4 +327,40 @@ test('MTU sizing, uint32 RTP timestamp wraparound, a=framecount SDP, PipeWire 16
   // Daemon JSON derives rtp_mcast_base from first multicast TX stream
   const daemonJson = JSON.parse(generateAes67DaemonJson(cfg));
   assert.equal(daemonJson.rtp_mcast_base, '239.69.8.10');
+});
+
+
+test('native ASIO defaults: driver Dante Virtual Soundcard ASIO, bridge native_dante_vs, Tx source native_driver', () => {
+  const asio = createDefaultAsioConfig(4, 6);
+  assert.equal(asio.driverName, 'Dante Virtual Soundcard ASIO');
+  assert.equal(asio.bridgeMode, 'native_dante_vs');
+  assert.equal(asio.inputChannels, 4);
+  assert.equal(asio.outputChannels, 6);
+
+  const cfg = createDefaultVirtualSoundcardConfig('192.168.10.50', 'enp3s0');
+  assert.equal(cfg.txStreams[0]?.signalSource, 'native_driver');
+  assert.equal(cfg.asio?.bridgeMode, 'native_dante_vs');
+
+  // native_driver non sintetizza nulla: il silenzio e' il default finche' la DAW non invia audio.
+  const state = { phase: 0, b0: 0, b1: 0, b2: 0, seed: 1 };
+  const samples = generatePcmFrameSamples(32, 2, 48000, 'native_driver', state);
+  assert.equal(samples.length, 64);
+  assert.ok(samples.every((v) => v === 0));
+});
+
+test('decodeRtpPayloadToFloat32 decodes L24 and L16 big-endian including negative values', () => {
+  const source = new Float32Array([0.25, -0.5, -1, 0.999, 0, 0.125]);
+  for (const encoding of ['L24', 'L16'] as const) {
+    // encodeRtpAudioPacket scrive il payload in big-endian; estraiamo il payload puro dopo l'header RTP.
+    const packet = encodeRtpAudioPacket({ payloadType: 96, sequenceNumber: 1, timestamp: 0, ssrc: 7, encoding, samples: source });
+    const payload = packet.subarray(12);
+    const decoded = decodeRtpPayloadToFloat32(payload, 2, encoding);
+    assert.equal(decoded.length, source.length);
+    const tolerance = encoding === 'L16' ? 2 / 32768 : 2 / 8388608;
+    for (let i = 0; i < source.length; i++) {
+      assert.ok(Math.abs(decoded[i] - source[i]) <= tolerance);
+    }
+  }
+  // Canali mancanti nel payload: nessun crash, vettore vuoto.
+  assert.equal(decodeRtpPayloadToFloat32(new Uint8Array(2), 2, 'L24').length, 0);
 });

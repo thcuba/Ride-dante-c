@@ -78,6 +78,10 @@ jobs:
         working-directory: packages/virtual-soundcard
         run: npm run build
 
+      - name: Build and test native ASIO driver (dante_vsc_asio.dll)
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File drivers/windows-dante-vsc/scripts/build.ps1 -SkipKernel -RunTests
+
       - name: Build installer .exe + SHA-256
         env:
           BUILD_VERSION: ${{ steps.ver.outputs.version }}

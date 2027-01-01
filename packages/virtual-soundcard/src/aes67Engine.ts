@@ -9,7 +9,13 @@ import { isAllowedDanteTargetIp, isAllowedMulticastIpv4, isStrictIpv4, isValidDa
 export type Aes67SampleRate = 48000 | 96000;
 export type Aes67Encoding = 'L24' | 'L16';
 export type Aes67PacketTimeMs = 0.25 | 1;
-export type Aes67SignalSource = 'silence' | 'sine_1khz_minus20' | 'pink_minus20';
+export type Aes67SignalSource = 'silence' | 'sine_1khz_minus20' | 'pink_minus20' | 'native_driver';
+export const AES67_ALLOWED_SIGNAL_SOURCES: readonly Aes67SignalSource[] = [
+  'silence',
+  'sine_1khz_minus20',
+  'pink_minus20',
+  'native_driver',
+];
 
 export const AES67_ALLOWED_SAMPLE_RATES: readonly Aes67SampleRate[] = [48000, 96000];
 export const AES67_ALLOWED_ENCODINGS: readonly Aes67Encoding[] = ['L24', 'L16'];
@@ -291,7 +297,8 @@ export function generatePcmFrameSamples(
   state: { phase: number; b0: number; b1: number; b2: number; seed: number }
 ): Float32Array {
   const out = new Float32Array(samplesPerChannel * channels);
-  if (signalSource === 'silence') return out;
+  // 'native_driver' non genera nulla: il PCM reale arriva dalla DAW tramite il bridge ASIO nativo.
+  if (signalSource === 'silence' || signalSource === 'native_driver') return out;
 
   const amp = 0.1; // -20.0 dBFS broadcast reference level
   const phaseInc = (2 * Math.PI * 1000) / sampleRate;
@@ -469,6 +476,36 @@ export function measurePcmPayloadLevels(
   }
 
   return meters;
+}
+
+/**
+ * Decodifica un payload RTP lineare big-endian (L24/L16) in PCM float interleaved [-1, 1].
+ */
+export function decodeRtpPayloadToFloat32(
+  payload: Uint8Array,
+  channels: number,
+  encoding: Aes67Encoding
+): Float32Array {
+  const safeChannels = Math.max(1, Math.floor(channels));
+  const bps = bytesPerSample(encoding);
+  const frames = Math.floor(payload.length / (safeChannels * bps));
+  const out = new Float32Array(frames * safeChannels);
+  for (let f = 0; f < frames; f++) {
+    const frameStart = f * safeChannels * bps;
+    for (let ch = 0; ch < safeChannels; ch++) {
+      const pos = frameStart + ch * bps;
+      if (encoding === 'L24') {
+        let v = (payload[pos] << 16) | (payload[pos + 1] << 8) | payload[pos + 2];
+        if (v & 0x800000) v -= 0x1000000;
+        out[f * safeChannels + ch] = v / 8388608;
+      } else {
+        let v = (payload[pos] << 8) | payload[pos + 1];
+        if (v & 0x8000) v -= 0x10000;
+        out[f * safeChannels + ch] = v / 32768;
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -886,7 +923,7 @@ export function createDefaultVirtualSoundcardConfig(
         packetTimeMs: 1,
         payloadType: 96,
         ptpDomain: 0,
-        signalSource: 'silence',
+        signalSource: 'native_driver',
         enabled: true,
       },
     ],
@@ -898,11 +935,12 @@ export function createDefaultVirtualSoundcardConfig(
 export function createDefaultAsioConfig(inputChannels = 8, outputChannels = 8): AsioConfig {
   return {
     enabled: true,
-    driverName: 'FlexASIO',
+    driverName: 'Dante Virtual Soundcard ASIO',
     bufferSizeSamples: 128,
     sampleFormat: 'ASIOSTInt24LSB',
-    // Windows-first: FlexASIO e' un driver ASIO reale per Windows su WASAPI.
-    bridgeMode: 'flexasio_wasapi',
+    // Driver ASIO nativo del progetto: la DAW parla con dante_vsc_asio.dll, che inoltra
+    // l'audio reale verso/dal motore AES67. FlexASIO resta un profilo legacy facoltativo.
+    bridgeMode: 'native_dante_vs',
     clockSource: 'ptp_aes67',
     preferredLeader: false,
     syncToExternal: false,

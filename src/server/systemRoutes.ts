@@ -371,14 +371,16 @@ function generateJackScript(cfg: AudioBridgeConfig): string {
 }
 
 function generateWindowsProfile(cfg: AudioBridgeConfig): string {
-  // Profilo descrittivo: NON viene installato un driver ASIO (nessuna DLL nativa compilata).
-  // Il driver deve essere installato dall'utente (es. FlexASIO); questo file documenta i parametri
-  // da usare nel pannello di configurazione del driver e NON viene letto automaticamente da FlexASIO.
+  // Profilo descrittivo del solo Dante Control: questo server NON installa driver.
+  // Il driver ASIO nativo (Dante Virtual Soundcard ASIO, dante_vsc_asio.dll) viene compilato e
+  // registrato dall'installer di AES67 Virtual Soundcard, che gestisce anche il bridge RTP-ASIO.
+  // FlexASIO resta solo un'alternativa legacy di terze parti e non legge questo file.
   const safeName = sanitizeNodeName(cfg.nodeName);
   return [
     '# Profilo descrittivo AES67 Virtual Soundcard per driver ASIO su Windows (non installa alcun driver)',
     `# Nome nodo/scheda: ${safeName}`,
-    '# Driver consigliato: FlexASIO (https://github.com/dechamps/FlexASIO) - va installato separatamente.',
+    '# Driver consigliato: Dante Virtual Soundcard ASIO (nativo, incluso nell\'installer di AES67 Virtual Soundcard).',
+    '# Alternativa legacy di terze parti: FlexASIO (https://github.com/dechamps/FlexASIO).',
     'backend = "Windows WASAPI"',
     `sampleRate = ${cfg.sampleRate}`,
     `bufferSizeSamples = ${cfg.quantumSamples}`,
@@ -386,7 +388,7 @@ function generateWindowsProfile(cfg: AudioBridgeConfig): string {
     `outputChannels = ${cfg.txChannels}`,
     `txMulticast = "${cfg.txMulticastIp}:${cfg.txPort}"`,
     `rxMulticast = "${cfg.rxMulticastIp}:${cfg.rxPort}"`,
-    '# Nota: questa build del bridge audio su Windows non instrada ancora l\'audio reale del driver ASIO verso lo stream RTP.',
+    '# Nota: il bridge audio reale (DAW <-> RTP AES67) lo gestisce AES67 Virtual Soundcard con il driver ASIO nativo.',
     '',
   ].join('\n');
 }

@@ -58,14 +58,14 @@ function makeAppDir(options: { version?: string; pkgVersion?: string } = {}): st
 
 const ASSET_SHA = 'a'.repeat(64);
 const ASSET_NAME = 'dante-control-linux-1.2.1-linux-x64.tar.gz';
-const ASSET_URL = `https://github.com/thcuba/Ride-dante/releases/download/v1.2.1/${ASSET_NAME}`;
+const ASSET_URL = `https://github.com/thcuba/Ride-dante-c/releases/download/v1.2.1/${ASSET_NAME}`;
 const EXE_NAME = 'DanteControlLinux-Setup-1.2.1-x64.exe';
 
 function makeRelease(overrides: Partial<GitHubRelease> = {}): GitHubRelease {
   return {
     tag_name: 'v1.2.1',
     name: 'Release v1.2.1',
-    html_url: 'https://github.com/thcuba/Ride-dante/releases/tag/v1.2.1',
+    html_url: 'https://github.com/thcuba/Ride-dante-c/releases/tag/v1.2.1',
     published_at: '2026-01-15T10:00:00Z',
     body: 'Note di rilascio',
     assets: [
@@ -83,12 +83,12 @@ function makeRelease(overrides: Partial<GitHubRelease> = {}): GitHubRelease {
         name: EXE_NAME,
         size: 2048,
         digest: `sha256:${ASSET_SHA}`,
-        browser_download_url: `https://github.com/thcuba/Ride-dante/releases/download/v1.2.1/${EXE_NAME}`,
+        browser_download_url: `https://github.com/thcuba/Ride-dante-c/releases/download/v1.2.1/${EXE_NAME}`,
       },
       {
         name: 'aes67-virtual-soundcard-1.2.1.tar.gz',
         browser_download_url:
-          'https://github.com/thcuba/Ride-dante/releases/download/v1.2.1/aes67-virtual-soundcard-1.2.1.tar.gz',
+          'https://github.com/thcuba/Ride-dante-c/releases/download/v1.2.1/aes67-virtual-soundcard-1.2.1.tar.gz',
       },
     ],
     ...overrides,
@@ -204,7 +204,7 @@ test('selectReleaseAsset sceglie il pacchetto giusto per piattaforma e versione'
   const shortAsset = {
     name: 'dante-control-linux-1.2.0-linux-x64.tar.gz',
     browser_download_url:
-      'https://github.com/thcuba/Ride-dante/releases/download/v1.2.1/dante-control-linux-1.2.0-linux-x64.tar.gz',
+      'https://github.com/thcuba/Ride-dante-c/releases/download/v1.2.1/dante-control-linux-1.2.0-linux-x64.tar.gz',
   };
   const selected = selectReleaseAsset({ ...shortTag, assets: [shortAsset] }, 'linux', CONTROLLER_ASSET_MATCHERS);
   assert.equal(selected?.name, shortAsset.name);
@@ -223,9 +223,9 @@ test('isTrustedDownloadUrl accetta solo URL ufficiali del repository', () => {
   assert.equal(isTrustedDownloadUrl(ASSET_URL.replace('thcuba', 'altro'), 'v1.2.1', ASSET_NAME), false);
   assert.equal(isTrustedDownloadUrl(ASSET_URL, 'v9.9.9', ASSET_NAME), false);
   assert.equal(isTrustedDownloadUrl(`${ASSET_URL}/extra`, 'v1.2.1', ASSET_NAME), false);
-  assert.equal(isTrustedDownloadUrl('https://user:pass@github.com/thcuba/Ride-dante/releases/download/v1.2.1/' + ASSET_NAME, 'v1.2.1', ASSET_NAME), false);
+  assert.equal(isTrustedDownloadUrl('https://user:pass@github.com/thcuba/Ride-dante-c/releases/download/v1.2.1/' + ASSET_NAME, 'v1.2.1', ASSET_NAME), false);
   assert.equal(isTrustedDownloadUrl('https://github.com:8443/thcuba/Ride-dante/releases/download/v1.2.1/' + ASSET_NAME, 'v1.2.1', ASSET_NAME), false);
-  assert.equal(isTrustedDownloadUrl('https://github.com/thcuba/Ride-dante/releases/download/%2E%2E/' + ASSET_NAME, '..', ASSET_NAME), false);
+  assert.equal(isTrustedDownloadUrl('https://github.com/thcuba/Ride-dante-c/releases/download/%2E%2E/' + ASSET_NAME, '..', ASSET_NAME), false);
   assert.equal(isTrustedDownloadUrl('not-a-url', 'v1.2.1', ASSET_NAME), false);
 });
 

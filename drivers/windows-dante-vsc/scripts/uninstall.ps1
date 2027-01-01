@@ -25,7 +25,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 # 1. ASIO COM
 if (Test-Path $dll) {
-    & regsvr32.exe /s /u /n "$((Resolve-Path $dll).Path)"
+    & regsvr32.exe /s /u "$((Resolve-Path $dll).Path)"
     Write-Host "[dante-vsc] ASIO: regsvr32 /u eseguito (exit $LASTEXITCODE)"
 } else {
     Write-Host "[dante-vsc] ASIO: DLL non presente in $dll, rimozione chiavi non eseguibile senza binario."

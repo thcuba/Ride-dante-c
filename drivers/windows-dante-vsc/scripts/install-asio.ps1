@@ -26,7 +26,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     throw 'Servono privilegi di amministratore: riaprire PowerShell come Amministratore.'
 }
 
-& regsvr32.exe /s /n /i "$Dll"
+& regsvr32.exe /s "$Dll"
 if ($LASTEXITCODE -ne 0) { throw "regsvr32 fallito (exit $LASTEXITCODE)" }
 
 $clsid = '{23463FA0-3DFF-423D-AE86-6F2EE4661A75}'

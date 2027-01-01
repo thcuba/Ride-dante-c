@@ -46,5 +46,9 @@ std::unique_ptr<AudioBackend> create_dante_backend();
 // Reads DANTE_ASIO_* environment variables into `cfg`; returns backend kind ("loopback",
 // "aes67" or "dante"). Per-kind defaults (ports, payload, fpp) are applied before overrides.
 std::string backend_config_from_env(BackendConfig& cfg, std::string& error);
+// Reads a single DANTE_ASIO_* setting: the environment variable wins; when it is not set,
+// the flat JSON bridge config written by the Virtual Soundcard is consulted
+// (DANTE_ASIO_CONFIG or %LOCALAPPDATA%\AES67VirtualSoundcard\asio-bridge.json).
+bool read_bridge_setting(const char* env_name, std::string& out);
 
 } // namespace dante_vsc

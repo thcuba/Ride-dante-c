@@ -5,6 +5,7 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
 
 #include <algorithm>
 #include <atomic>
@@ -20,7 +21,7 @@ namespace dante_vsc {
 
 namespace {
 
-bool read_env(const char* name, std::string& out) {
+bool read_env_raw(const char* name, std::string& out) {
     char buf[512];
     DWORD n = GetEnvironmentVariableA(name, buf, sizeof(buf));
     if (n == 0 || n >= sizeof(buf)) return false;
@@ -34,6 +35,97 @@ std::string trim(const std::string& s) {
     while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t')) --b;
     return s.substr(a, b - a);
 }
+
+std::string lower_ascii(std::string s) {
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return s;
+}
+
+// Reads a top-level key from the flat JSON bridge config written by the Virtual Soundcard.
+bool read_config_file_value(const char* env_name, std::string& out) {
+    constexpr size_t kPrefixLen = 11; // "DANTE_ASIO_"
+    if (std::strncmp(env_name, "DANTE_ASIO_", kPrefixLen) != 0) return false;
+    const std::string want = lower_ascii(std::string(env_name + kPrefixLen));
+
+    std::string path;
+    if (read_env_raw("DANTE_ASIO_CONFIG", path) && !trim(path).empty()) {
+        path = trim(path);
+    } else {
+        std::string localAppData;
+        if (!read_env_raw("LOCALAPPDATA", localAppData) || trim(localAppData).empty()) return false;
+        path = trim(localAppData) + "\\AES67VirtualSoundcard\\asio-bridge.json";
+    }
+
+    HANDLE file = CreateFileA(path.c_str(), GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file, &size) || size.QuadPart <= 0 || size.QuadPart > 65536) {
+        CloseHandle(file);
+        return false;
+    }
+    std::string data(static_cast<size_t>(size.QuadPart), '\0');
+    DWORD got = 0;
+    const BOOL ok = ReadFile(file, &data[0], static_cast<DWORD>(data.size()), &got, nullptr);
+    CloseHandle(file);
+    if (!ok) return false;
+    data.resize(got);
+
+    size_t pos = 0;
+    if (data.size() >= 3 && static_cast<unsigned char>(data[0]) == 0xEF &&
+        static_cast<unsigned char>(data[1]) == 0xBB && static_cast<unsigned char>(data[2]) == 0xBF) {
+        pos = 3;
+    }
+
+    auto skip_ws = [&](size_t p) {
+        while (p < data.size() && (data[p] == ' ' || data[p] == '\t' || data[p] == '\r' || data[p] == '\n')) ++p;
+        return p;
+    };
+
+    while (true) {
+        pos = data.find('"', pos);
+        if (pos == std::string::npos) return false;
+        const size_t end_quote = data.find('"', pos + 1);
+        if (end_quote == std::string::npos) return false;
+        const std::string token = data.substr(pos + 1, end_quote - pos - 1);
+        size_t p = skip_ws(end_quote + 1);
+        if (p >= data.size() || data[p] != ':') {
+            pos = end_quote + 1;
+            continue;
+        }
+        p = skip_ws(p + 1);
+        if (p >= data.size()) return false;
+        std::string value;
+        size_t next = p;
+        if (data[p] == '"') {
+            size_t i = p + 1;
+            while (i < data.size() && data[i] != '"') {
+                if (data[i] == '\\' && i + 1 < data.size()) ++i;
+                value.push_back(data[i]);
+                ++i;
+            }
+            next = i < data.size() ? i + 1 : i;
+        } else {
+            size_t i = p;
+            while (i < data.size() && data[i] != ',' && data[i] != '}' && data[i] != '\r' && data[i] != '\n' &&
+                   data[i] != ' ' && data[i] != '\t') {
+                value.push_back(data[i]);
+                ++i;
+            }
+            next = i;
+        }
+        if (lower_ascii(token) == want) {
+            out = value;
+            return true;
+        }
+        pos = next;
+    }
+}
+
+bool read_env(const char* name, std::string& out) { return read_bridge_setting(name, out); }
 
 class LoopbackBackend final : public AudioBackend {
 public:
@@ -497,6 +589,11 @@ private:
 };
 
 } // namespace
+
+bool read_bridge_setting(const char* env_name, std::string& out) {
+    if (read_env_raw(env_name, out)) return true;
+    return read_config_file_value(env_name, out);
+}
 
 std::unique_ptr<AudioBackend> create_loopback_backend() { return std::make_unique<LoopbackBackend>(); }
 std::unique_ptr<AudioBackend> create_aes67_backend() { return std::make_unique<Aes67Backend>(); }

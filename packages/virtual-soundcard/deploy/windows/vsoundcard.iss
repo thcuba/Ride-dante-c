@@ -68,12 +68,16 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""A
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""AES67 Virtual Soundcard - Dante ConMon (UDP 8700)"" dir=in action=allow protocol=UDP localport=8700 profile=private,domain"; Flags: runhidden waituntilterminated; Tasks: firewall
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""AES67 Virtual Soundcard - UI (TCP {#AppPort})"" dir=in action=allow protocol=TCP localport={#AppPort} remoteip=LocalSubnet profile=private,domain"; Flags: runhidden waituntilterminated; Tasks: firewall
 
+; Registra il driver ASIO nativo (COM in-process, CLSID + HKLM\SOFTWARE\ASIO) richiede privilegi admin (PrivilegesRequired=admin)
+Filename: "{sys}\regsvr32.exe"; Parameters: "/s ""{app}\drivers\dante_vsc_asio.dll"""; StatusMsg: "Registrazione driver ASIO nativo (Dante Virtual Soundcard ASIO)..."; Flags: runhidden waituntilterminated
+
 ; Avvio immediato opzionale al termine dell'installazione
 Filename: "{sys}\wscript.exe"; Parameters: """{app}\start-vsoundcard.vbs"" -Port {#AppPort}"; Description: "Avvia {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 ; Arresta eventuale server attivo e rimuove tutte le regole firewall create dal setup
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\start-vsoundcard.vbs"" -Port {#AppPort} -Stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopVscServer"
+Filename: "{sys}\regsvr32.exe"; Parameters: "/s /u ""{app}\drivers\dante_vsc_asio.dll"""; Flags: runhidden waituntilterminated; RunOnceId: "UnregDanteAsio"
+Filename: "{sys}\wscript.exe"; Parameters: """"{app}\start-vsoundcard.vbs"" -Port {#AppPort} -Stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopVscServer"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""AES67 Virtual Soundcard - AES67 SAP (UDP 9875)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelVscSapRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""AES67 Virtual Soundcard - AES67 RTP (UDP 5004-5020)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelVscRtpRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""AES67 Virtual Soundcard - Dante ARC (UDP 4440)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelVscArcRule"

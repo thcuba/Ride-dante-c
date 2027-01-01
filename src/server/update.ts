@@ -25,9 +25,9 @@ import { Router } from 'express';
 
 const execFileAsync = promisify(execFile);
 
-export const UPDATE_REPO = 'thcuba/Ride-dante';
+export const UPDATE_REPO = 'thcuba/Ride-dante-c';
 export const UPDATE_REPO_OWNER = 'thcuba';
-export const UPDATE_REPO_NAME = 'Ride-dante';
+export const UPDATE_REPO_NAME = 'Ride-dante-c';
 export const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
 export const DEV_VERSION = '0.0.0-dev';
 export const MAX_UPDATE_DOWNLOAD_BYTES = 200 * 1024 * 1024;

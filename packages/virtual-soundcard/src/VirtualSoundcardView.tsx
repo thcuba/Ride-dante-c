@@ -80,6 +80,8 @@ interface VirtualSoundcardStatusPayload {
     driverInstalled: boolean;
     detectedDrivers: string[];
     audioBridgeImplemented: boolean;
+    bridgeActive?: boolean;
+    bridgeConfigPath?: string | null;
     note: string;
   };
   persistedStatePath?: string | null;
@@ -147,6 +149,8 @@ function sourceLabel(src: Aes67SignalSource): string {
       return 'Tono 1 kHz';
     case 'pink_minus20':
       return 'Rumore rosa';
+    case 'native_driver':
+      return 'Driver ASIO nativo';
     default:
       return 'Silenzio';
   }
@@ -157,7 +161,7 @@ function bridgeModeLabel(mode: AsioHostBridgeMode): string {
     case 'flexasio_wasapi':
       return 'ASIO via FlexASIO (Windows)';
     case 'native_dante_vs':
-      return 'Driver ASIO nativo / DVS (non incluso)';
+      return 'Driver ASIO nativo Dante Virtual Soundcard';
     default:
       return 'WineASIO + PipeWire (solo Linux)';
   }
@@ -301,7 +305,7 @@ export function VirtualSoundcardView({
   const [txDraftAddr, setTxDraftAddr] = useState('239.69.1.11');
   const [txDraftPort, setTxDraftPort] = useState(5004);
   const [txDraftChannels, setTxDraftChannels] = useState(2);
-  const [txDraftSource, setTxDraftSource] = useState<Aes67SignalSource>('sine_1khz_minus20');
+  const [txDraftSource, setTxDraftSource] = useState<Aes67SignalSource>('native_driver');
 
   // Add Rx stream draft
   const [rxDraftName, setRxDraftName] = useState('Ingresso-1');
@@ -628,7 +632,7 @@ export function VirtualSoundcardView({
     () => [
       {
         key: 'flexasio',
-        title: 'FlexASIO.toml (Windows — profilo driver ASIO della DAW)',
+        title: 'FlexASIO.toml (fallback legacy per Windows - non necessario col driver nativo)',
         filename: 'FlexASIO.toml',
         content: flexAsioToml,
         mime: 'text/plain',
@@ -687,7 +691,7 @@ export function VirtualSoundcardView({
           label: 'Driver ASIO Windows',
           ok: (status?.asioDiagnostics?.detectedDrivers?.length ?? detectedAsioDrivers.length) > 0,
         },
-        { label: 'FlexASIO', ok: Boolean(status?.asioDiagnostics?.driverInstalled) },
+        { label: 'Driver ASIO nativo', ok: Boolean(status?.asioDiagnostics?.driverInstalled) },
       ];
     }
     return [
@@ -808,9 +812,9 @@ export function VirtualSoundcardView({
                     updateAsio({ bridgeMode: val as AsioHostBridgeMode })
                   }
                 >
+                  <option value="native_dante_vs">{bridgeModeLabel('native_dante_vs')}</option>
                   <option value="wineasio_pipewire">{bridgeModeLabel('wineasio_pipewire')}</option>
                   <option value="flexasio_wasapi">{bridgeModeLabel('flexasio_wasapi')}</option>
-                  <option value="native_dante_vs">{bridgeModeLabel('native_dante_vs')}</option>
                 </StyledSelect>
               </SettingRow>
 
@@ -1016,9 +1020,10 @@ export function VirtualSoundcardView({
                         value={txDraftSource}
                         onChange={(val) => setTxDraftSource(val as Aes67SignalSource)}
                       >
-                        <option value="silence">Silenzio</option>
-                        <option value="sine_1khz_minus20">Tono 1 kHz</option>
-                        <option value="pink_minus20">Rumore rosa</option>
+                        <option value="native_driver">{sourceLabel('native_driver')}</option>
+                        <option value="silence">{sourceLabel('silence')}</option>
+                        <option value="sine_1khz_minus20">{sourceLabel('sine_1khz_minus20')}</option>
+                        <option value="pink_minus20">{sourceLabel('pink_minus20')}</option>
                       </StyledSelect>
                     </label>
                   </div>
@@ -1086,6 +1091,7 @@ export function VirtualSoundcardView({
                             ariaLabel={`Sorgente per ${s.name}`}
                             className="w-[122px] shrink-0"
                           >
+                            <option value="native_driver">{sourceLabel('native_driver')}</option>
                             <option value="silence">{sourceLabel('silence')}</option>
                             <option value="sine_1khz_minus20">{sourceLabel('sine_1khz_minus20')}</option>
                             <option value="pink_minus20">{sourceLabel('pink_minus20')}</option>
@@ -1602,7 +1608,7 @@ export function VirtualSoundcardView({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                       }}
-                      placeholder="FlexASIO"
+                      placeholder="Dante Virtual Soundcard ASIO"
                       className="w-full h-9 px-3 text-[13px] bg-slate-50 dark:bg-[#0D1117] border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/50 dark:focus-visible:ring-cyan-400/50"
                     />
                     <datalist id="asio-detected-drivers">
@@ -1629,17 +1635,24 @@ export function VirtualSoundcardView({
                 <div>
                   <span className="font-medium text-slate-800 dark:text-slate-200">Driver ASIO:</span>{' '}
                   {status?.asioDiagnostics
-                    ? `${status.asioDiagnostics.driverName || 'N/D'} — ${status.asioDiagnostics.driverInstalled ? 'installato' : 'non rilevato nel registro ASIO di Windows'}`
+                    ? `${status.asioDiagnostics.driverName || 'N/D'} - ${status.asioDiagnostics.driverInstalled ? 'installato' : 'non rilevato nel registro ASIO di Windows'} | bridge RTP ${status.asioDiagnostics.bridgeActive ? 'attivo' : 'inattivo'}`
                     : 'in attesa di sincronizzazione…'}
                 </div>
-                {status?.asioDiagnostics && !status.asioDiagnostics.driverInstalled && (
-                  <div className="text-amber-800 dark:text-amber-300">
-                    Il driver selezionato non risulta installato: la DAW non lo vedrà finché non installi FlexASIO (o un driver ASIO disponibile) e allinei il nome.
+                {status?.asioDiagnostics?.bridgeConfigPath && status.asioDiagnostics.bridgeActive && (
+                  <div className="font-mono text-[11px] break-all">
+                    Config driver: {status.asioDiagnostics.bridgeConfigPath}
                   </div>
                 )}
-                <div className="text-amber-800 dark:text-amber-300">
+                {status?.asioDiagnostics && !status.asioDiagnostics.driverInstalled && (
+                  <div className="text-amber-800 dark:text-amber-300">
+                    {status.asioDiagnostics.bridgeMode === 'native_dante_vs'
+                      ? 'Driver ASIO nativo non ancora registrato: installa AES67 Virtual Soundcard con l\'installer Windows (registra dante_vsc_asio.dll) oppure esegui drivers\\windows-dante-vsc\\scripts\\install-asio.ps1 come amministratore.'
+                      : 'Il driver selezionato non risulta installato: la DAW non lo vedra finche non installi il driver ASIO indicato e allinei il nome.'}
+                  </div>
+                )}
+                <div className={status?.asioDiagnostics?.audioBridgeImplemented ? 'text-slate-600 dark:text-slate-400' : 'text-amber-800 dark:text-amber-300'}>
                   {status?.asioDiagnostics?.note ||
-                    'Il bridge audio RTP ↔ ASIO non è ancora implementato: i flussi Tx trasmettono segnali di test generati e la DAW non scambia ancora audio reale tramite FlexASIO.'}
+                    'Avvia la scheda per attivare il bridge RTP-ASIO nativo (dante_vsc_asio.dll).'}
                 </div>
               </div>
             </div>
@@ -1651,7 +1664,7 @@ export function VirtualSoundcardView({
                   File di configurazione pronti
                 </h2>
                 <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                  Esporta il profilo descrittivo per Windows (FlexASIO) o Linux (PipeWire/JACK); non installa driver.
+                  Esporta i file di configurazione (profilo ASIO nativo, fallback FlexASIO per Windows, PipeWire/JACK per Linux); non installa driver.
                 </p>
               </div>
               <div className="divide-y divide-slate-100 dark:divide-[#212834]">
