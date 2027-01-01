@@ -37,5 +37,6 @@ L'API HTTP della Virtual Soundcard (`/api/vsoundcard/*`) e servita esclusivament
 ## Discovery locale della Virtual Soundcard
 
 - `POST /api/dante/local-soundcard`: interroga l'HTTP locale della scheda virtuale (`VSOUNDCARD_URL`, default `http://127.0.0.1:3001`), ne espone stato, `arcBridgeActive`, canali ARC e preferenze clock come dispositivo `local-vsoundcard`.
-- `POST /api/dante/discover`: include il risultato locale (`discoveredVia: "local-http"`) insieme a mDNS/Avahi e ai dispositivi configurati.
+- `POST /api/dante/discover`: include il risultato locale (`discoveredVia: "local-http"`) insieme a mDNS/Avahi e ai dispositivi configurati. Le istanze della Virtual Soundcard su altri host della LAN vengono rilevate via mDNS (`discoveredVia: "mdns-raw"`) tramite il responder DNS-SD incorporato nel package `packages/virtual-soundcard` (`UDP 5353`, servizio `_netaudio-arc._udp.local`).
+- `GET /api/vsoundcard/status` (server standalone della scheda, default `http://127.0.0.1:3001`): tra i campi di stato espone `mdnsListening` (responder mDNS attivo) e `mdnsInstanceName` (es. `Linux-AES67-VSC._netaudio-arc._udp.local`, `null` se non attivo).
 - `POST /api/dante/arc-send` con `type: "set_clock_config"`: `preferredLeader` e `syncToExternal` booleani, `domain` intero 0-127 (default 0), `priority1` intero 0-255 (default 128). Valori non validi o fuori range restituiscono HTTP `400` senza inviare frame.
