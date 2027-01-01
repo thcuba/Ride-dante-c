@@ -20,8 +20,11 @@ Tutti i workflow vivono in `.github/workflows/`; gli aggiornamenti automatici de
 # Lint (TypeScript check)
 npm run lint
 
-# Test unitari del core
-npx tsx --test src/utils/danteEngine.test.ts src/utils/danteProtocol.test.ts src/utils/netaudioProtocol.test.ts src/utils/liveWsFeed.test.ts src/server/deviceRequestQueue.test.ts src/server/platform.test.ts src/server/update.test.ts src/utils/subnetScanner.test.ts
+# Test unitari del core (stesso elenco eseguito dalla CI)
+npm test
+
+# Test end-to-end
+npm run test:e2e
 
 # Build produzione
 npm run build
@@ -29,6 +32,10 @@ npm run build
 # Scheda virtuale: isolamento, build e test
 npm run check:vsoundcard
 npm run build:vsoundcard
+npm --prefix packages/virtual-soundcard test
+
+# Driver ASIO nativo (test su loopback isolato dal bridge della scheda in esecuzione)
+powershell -NoProfile -ExecutionPolicy Bypass -File drivers/windows-dante-vsc/scripts/build.ps1 -SkipKernel -RunTests
 ```
 
 Per i dettagli della build C++20 vedi [CPP_BACKEND.md](CPP_BACKEND.md).

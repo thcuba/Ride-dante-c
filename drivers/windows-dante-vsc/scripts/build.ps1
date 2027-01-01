@@ -201,13 +201,25 @@ if ($RunTests) {
     # Eventuali variabili DANTE_ASIO_* dell'ambiente non devono influenzare i test del driver.
     $savedEnv = @{}
     Get-ChildItem Env: | Where-Object { $_.Name -like 'DANTE_ASIO_*' } | ForEach-Object { $savedEnv[$_.Name] = $_.Value; Remove-Item "Env:$($_.Name)" }
+    # Il driver, senza DANTE_ASIO_CONFIG, legge %LOCALAPPDATA%\AES67VirtualSoundcard\asio-bridge.json
+    # (file scritto da una Virtual Soundcard in esecuzione): puntiamo a un file inesistente
+    # per forzare i default loopback e rendere il test indipendente dallo stato della macchina.
+    $isolatedConfig = Join-Path $env:TEMP ("dante_vsc_test_" + [guid]::NewGuid().ToString('N') + ".json")
     try {
+        $env:DANTE_ASIO_CONFIG = $isolatedConfig
         & "$objDir\test_core.exe"; if ($LASTEXITCODE -ne 0) { throw 'test_core fallito' }
-        & "$objDir\test_asio_host.exe" "$objDir\dante_vsc_asio.dll"; if ($LASTEXITCODE -ne 0) { throw 'test_asio_host fallito' }
+        # Default loopback (nessun file): formato Int32.
+        & "$objDir\test_asio_host.exe" "$objDir\dante_vsc_asio.dll"; if ($LASTEXITCODE -ne 0) { throw 'test_asio_host fallito (default)' }
+        # Ogni formato PCM dichiarato dalla DLL deve essere gestito dall'host con il layout corretto.
+        foreach ($fmt in @('int16', 'int24', 'int32', 'float32')) {
+            Set-Content -LiteralPath $isolatedConfig -Value ('{"format":"' + $fmt + '"}') -Encoding ASCII
+            & "$objDir\test_asio_host.exe" "$objDir\dante_vsc_asio.dll"; if ($LASTEXITCODE -ne 0) { throw "test_asio_host fallito (format=$fmt)" }
+        }
     } finally {
+        Remove-Item "Env:DANTE_ASIO_CONFIG" -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $isolatedConfig -ErrorAction SilentlyContinue
         foreach ($k in $savedEnv.Keys) { Set-Item "Env:$k" $savedEnv[$k] }
     }
-    & "$objDir\test_asio_host.exe" "$objDir\dante_vsc_asio.dll"; if ($LASTEXITCODE -ne 0) { throw 'test_asio_host fallito' }
     Write-Host '[dante-vsc] Tutti i test sono passati.'
 }
 Write-Host '[dante-vsc] Build completata.'

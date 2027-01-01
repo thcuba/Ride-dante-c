@@ -140,14 +140,26 @@ test('resolveSoundcardDataDir honors VSOUNDCARD_DATA_DIR and falls back to a per
 });
 
 test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persistence across restart', async () => {
-  const prevDataDir = process.env.VSOUNDCARD_DATA_DIR;
-  const prevAutostart = process.env.VSOUNDCARD_AUTOSTART;
+  const envKeys = [
+    'VSOUNDCARD_DATA_DIR',
+    'VSOUNDCARD_AUTOSTART',
+    'DANTE_ASIO_CONFIG',
+    'VSOUNDCARD_ASIO_RENDER_PORT',
+    'VSOUNDCARD_ASIO_CAPTURE_PORT',
+  ] as const;
+  const prevEnv = new Map<string, string | undefined>();
+  for (const k of envKeys) prevEnv.set(k, process.env[k]);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vsoundcard-state-'));
   const base = 25000 + Math.floor(Math.random() * 20000);
   const arcPort = base;
   const conmonPort = base + 1;
+  // Use ephemeral bridge ports and config file so the test does not collide with an installed/running Virtual Soundcard.
+  const bridgeFile = path.join(tmp, 'asio-bridge.json');
   process.env.VSOUNDCARD_DATA_DIR = tmp;
   process.env.VSOUNDCARD_AUTOSTART = '0';
+  process.env.DANTE_ASIO_CONFIG = bridgeFile;
+  process.env.VSOUNDCARD_ASIO_RENDER_PORT = String(base + 2);
+  process.env.VSOUNDCARD_ASIO_CAPTURE_PORT = String(base + 3);
   try {
     const initial = await virtualSoundcardManager.initialize();
     assert.equal(initial.running, false);
@@ -315,10 +327,11 @@ test('manager: ARC SET_CLOCK_CONFIG, protocol echo, NACK unknown opcode, persist
     } catch {
       // ignore
     }
-    if (prevDataDir === undefined) delete process.env.VSOUNDCARD_DATA_DIR;
-    else process.env.VSOUNDCARD_DATA_DIR = prevDataDir;
-    if (prevAutostart === undefined) delete process.env.VSOUNDCARD_AUTOSTART;
-    else process.env.VSOUNDCARD_AUTOSTART = prevAutostart;
+    for (const k of envKeys) {
+      const v = prevEnv.get(k);
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
