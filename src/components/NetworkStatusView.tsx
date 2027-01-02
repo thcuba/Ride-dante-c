@@ -179,7 +179,7 @@ export function NetworkStatusView({
         </table>
         {devices.length === 0 && (
           <div className="p-10 text-center text-[13px] text-slate-500 dark:text-slate-400">
-            Nessuna interfaccia dispositivo da monitorare. Esegui una scansione mDNS / ARC da Linux Host oppure aggiungi un nodo manuale.
+            Nessuna interfaccia dispositivo da monitorare. Esegui una scansione mDNS / ARC da Discovery oppure aggiungi un nodo manuale.
           </div>
         )}
       </div>

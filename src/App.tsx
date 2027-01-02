@@ -9,7 +9,6 @@ import { DeviceInfoView } from './components/DeviceInfoView';
 import { NetworkStatusView } from './components/NetworkStatusView';
 import { SubnetDiscoveryView } from './components/SubnetDiscoveryView';
 import { EventsView } from './components/EventsView';
-import { LinuxHostView } from './components/LinuxHostView';
 import { SystemHubView } from './components/SystemHubView';
 import { DeviceViewModal, type DeviceViewSubTab } from './components/DeviceViewModal';
 import { AddDeviceModal } from './components/AddDeviceModal';
@@ -1484,6 +1483,32 @@ export default function App() {
     showToast(`${newDevice.name} aggiunto alla rete.`);
   };
 
+  const handleDeleteDevice = (deviceId: string) => {
+    const target = devices.find((d) => d.id === deviceId);
+    if (!target || target.security.locked) return;
+    setDevices((prev) =>
+      prev
+        .filter((d) => d.id !== deviceId)
+        .map((d) => {
+          const remaining = d.subscriptions.filter((s) => s.txDeviceName !== target.name);
+          return remaining.length === d.subscriptions.length
+            ? d
+            : { ...d, subscriptions: remaining };
+        })
+    );
+    setRouteStates((prev) => {
+      const next: Record<string, CrosspointSyncState> = {};
+      for (const [key, state] of Object.entries(prev)) {
+        if (key.startsWith(`${deviceId}:`) || state.txDeviceId === deviceId) continue;
+        next[key] = state;
+      }
+      return next;
+    });
+    setDeviceViewTarget((prev) => (prev?.deviceId === deviceId ? null : prev));
+    addEvent(target.name, 'Device', `Dispositivo rimosso dalla console (${target.model}, ${target.primaryNet.ip}).`);
+    showToast(`${target.name} rimosso dalla console.`);
+  };
+
   const activeDeviceView = deviceViewTarget
     ? devices.find((d) => d.id === deviceViewTarget.deviceId)
     : null;
@@ -1607,7 +1632,6 @@ export default function App() {
             onDiscoverLan={handleDiscoverLan}
             discoveringLan={discoveringLan}
             onOpenDiscovery={() => setActiveTab('discovery')}
-            onOpenLinuxHost={() => setActiveTab('linux_host')}
             onOpenAddDevice={() => setShowAddDevice(true)}
           />
         )}
@@ -1669,28 +1693,6 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'linux_host' && (
-            <LinuxHostView
-              devices={devices}
-              savedPresets={savedPresets}
-              packets={packets}
-              liveUdpEnabled={liveUdpEnabled}
-              onRefreshPresets={refreshPresets}
-              onExportXml={() => handleExportXml()}
-              onImportXmlText={handleImportXmlText}
-              onDeletePreset={handleDeletePreset}
-              onClearPackets={() => {
-                setPackets([]);
-                showToast('Cattura pacchetti svuotata.');
-              }}
-              onAddPacket={addPacket}
-              onAddPackets={addPackets}
-              onMergeDevices={mergeDiscoveredDevices}
-              onSyncDeviceByIp={handleSyncSingleDevice}
-              onLogLinuxEvent={(msg, sev = 'info') => addEvent('Linux Host', 'Linux', msg, sev)}
-            />
-          )}
-
           {activeTab === 'vsoundcard' && (
             <VirtualSoundcardView
               apiBaseUrl={localSoundcard?.baseUrl || 'http://127.0.0.1:3001'}
@@ -1742,6 +1744,7 @@ export default function App() {
           onAssignSubscription={handleAssignSubscription}
           onClearSubscription={handleClearSubscription}
           onClearAllDeviceRx={handleClearAllDeviceRx}
+          onDeleteDevice={handleDeleteDevice}
         />
       )}
 

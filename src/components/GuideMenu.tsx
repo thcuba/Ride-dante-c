@@ -291,8 +291,7 @@ function QuickStartContent() {
       <GuideBlock title="4. Salvare la configurazione">
         <p>
           Usa <strong>Salva Preset</strong> nella barra superiore per salvare uno snapshot XML su disco locale, oppure
-          esporta e importa i file <span className="font-mono">.xml</span> dalla sezione <strong>Preset XML</strong> di
-          <strong> Linux Host</strong>.
+          gestisci backup e ripristino dalla scheda <strong>Sistema</strong>.
         </p>
       </GuideBlock>
     </>
@@ -459,18 +458,16 @@ function DiagnosticsContent() {
         title="Diagnostica & Aggiornamenti"
         lead="Strumenti integrati per isolare problemi di comunicazione, ispezionare pacchetti e mantenere aggiornata l’applicazione."
       />
-      <GuideBlock title="Discovery e Linux Host">
+      <GuideBlock title="Discovery di rete">
         <p>
-          In <strong>Linux Host → Interfacce</strong> puoi controllare le schede IPv4 rilevate sul sistema e avviare una
-          scansione mDNS / ARC mirata sull’interfaccia scelta. Se una rete filtra il multicast mDNS, usa la scansione
-          diretta di sottorete in <strong>Discovery</strong>.
+          In <strong>Discovery</strong> puoi selezionare le schede IPv4 rilevate sul sistema e avviare una scansione
+          diretta di sottorete (probe UDP ARC e annunci mDNS).
         </p>
       </GuideBlock>
-      <GuideBlock title="Packet Inspector e modalità offline">
+      <GuideBlock title="Modalità offline">
         <p>
-          In <strong>Linux Host → Packet Inspector</strong> trovi probe ARC diretto (<span className="font-mono">GET_DEVICE_NAME</span>),
-          query mDNS raw e l’hex dump di tutti i pacchetti TX/RX. Disattivando <strong>UDP Live</strong> dalla barra
-          superiore puoi preparare e testare patch in locale senza inviare traffico sulla rete.
+          Disattivando <strong>UDP Live</strong> dalla barra superiore puoi preparare e testare patch in locale senza
+          inviare traffico sulla rete.
         </p>
       </GuideBlock>
       <GuideBlock title="Registro eventi e aggiornamenti">

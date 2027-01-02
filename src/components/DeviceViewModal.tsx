@@ -57,6 +57,7 @@ interface DeviceViewModalProps {
   onAssignSubscription: (rxDeviceId: string, rxChannelId: number, txDeviceName: string, txChannelLabel: string) => void;
   onClearSubscription: (rxDeviceId: string, rxChannelId: number) => void;
   onClearAllDeviceRx: (rxDeviceId: string) => void;
+  onDeleteDevice: (deviceId: string) => void;
 }
 
 const SAMPLE_RATES: SampleRate[] = [44100, 48000, 88200, 96000, 176400, 192000];
@@ -78,11 +79,13 @@ export function DeviceViewModal({
   onAssignSubscription,
   onClearSubscription,
   onClearAllDeviceRx,
+  onDeleteDevice,
 }: DeviceViewModalProps) {
   const [subTab, setSubTab] = useState<DeviceViewSubTab>(initialSubTab);
   const [metersLive, setMetersLive] = useState(true);
   const [meterTick, setMeterTick] = useState(0);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [expandedSdpFlowId, setExpandedSdpFlowId] = useState<string | null>(null);
   const [copiedSdpId, setCopiedSdpId] = useState<string | null>(null);
 
@@ -129,6 +132,7 @@ export function DeviceViewModal({
     setNetError(null);
     setPinError(null);
     setConfirmClearAll(false);
+    setConfirmDelete(false);
     setExpandedSdpFlowId(null);
   }, [device.id, device.name, device.primaryNet.ip, device.primaryNet.mode, device.primaryNet.subnetMask, device.primaryNet.gateway]);
 
@@ -370,7 +374,7 @@ export function DeviceViewModal({
               {device.manufacturer} · {device.model} · {device.primaryNet.ip} · {device.sampleRate / 1000} kHz / {device.encoding}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={() =>
@@ -390,6 +394,45 @@ export function DeviceViewModal({
               <Lightbulb className="w-3.5 h-3.5" aria-hidden="true" />
               Identify
             </button>
+            {confirmDelete ? (
+              <div className="inline-flex items-center gap-1.5 text-[12px]">
+                <span className="text-red-700 dark:text-red-400 font-medium whitespace-nowrap">
+                  Rimuovere?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDelete(false);
+                    onDeleteDevice(device.id);
+                  }}
+                  className="px-2.5 py-1.5 bg-red-700 text-white rounded-md font-medium hover:bg-red-800 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
+                >
+                  Conferma
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="px-2.5 py-1.5 border border-slate-200 dark:border-[#2B3340] rounded-md text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1C222B] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
+                >
+                  Annulla
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={device.security.locked}
+                onClick={() => setConfirmDelete(true)}
+                title={
+                  device.security.locked
+                    ? 'Sblocca il dispositivo (Device Lock) per rimuoverlo.'
+                    : `Rimuovi ${device.name} dalla rete`
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/70 rounded-md bg-white dark:bg-[#0D1117] hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                Delete
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}

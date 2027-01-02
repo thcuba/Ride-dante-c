@@ -11,7 +11,6 @@ export type AppTab =
   | 'network_status'
   | 'discovery'
   | 'events'
-  | 'linux_host'
   | 'vsoundcard'
   | 'system';
 

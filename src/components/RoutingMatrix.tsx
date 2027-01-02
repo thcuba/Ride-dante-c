@@ -55,7 +55,6 @@ interface RoutingMatrixProps {
   onDiscoverLan?: () => void;
   discoveringLan?: boolean;
   onOpenDiscovery?: () => void;
-  onOpenLinuxHost?: () => void;
   onOpenAddDevice?: () => void;
 }
 
@@ -111,7 +110,6 @@ export function RoutingMatrix({
   onDiscoverLan,
   discoveringLan = false,
   onOpenDiscovery,
-  onOpenLinuxHost,
   onOpenAddDevice,
 }: RoutingMatrixProps) {
   const [expandedTx, setExpandedTx] = useState<Record<string, boolean>>(() =>
@@ -508,15 +506,6 @@ export function RoutingMatrix({
             >
               <Radar className={`w-3.5 h-3.5 ${discoveringLan ? 'animate-spin' : ''}`} aria-hidden="true"/>
               {discoveringLan ? 'Scansione LAN…' : 'Scansiona Rete Dante'}
-            </button>
-          )}
-          {onOpenLinuxHost && (
-            <button
-              type="button"
-              onClick={onOpenLinuxHost}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-[12px] font-medium bg-white dark:bg-[#0D1117] hover:bg-slate-50 dark:hover:bg-[#1C2128] text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-[#2B3340] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-700/60 dark:focus-visible:ring-cyan-400/60"
-            >
-              Linux Host
             </button>
           )}
           {onOpenAddDevice && (

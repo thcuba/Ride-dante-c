@@ -161,7 +161,7 @@ export function ClockStatusView({
         </table>
         {devices.length === 0 && (
           <div className="p-10 text-center text-[13px] text-slate-500 dark:text-slate-400">
-            Nessun dispositivo presente. La AES67 Virtual Soundcard installata su questo PC viene rilevata automaticamente; per altri nodi esegui una scansione LAN da Host / Rete oppure aggiungi un nodo manuale.
+            Nessun dispositivo presente. La AES67 Virtual Soundcard installata su questo PC viene rilevata automaticamente; per altri nodi esegui una scansione LAN da Discovery oppure aggiungi un nodo manuale.
           </div>
         )}
       </div>

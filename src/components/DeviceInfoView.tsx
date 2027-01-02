@@ -205,7 +205,7 @@ export function DeviceInfoView({
         {filtered.length === 0 && (
           <div className="p-10 text-center text-[13px] text-slate-500 dark:text-slate-400">
             {devices.length === 0
-              ? 'Nessun dispositivo Dante presente sulla rete. Avvia una scansione mDNS / ARC in Linux Host oppure aggiungi un nodo.'
+              ? 'Nessun dispositivo Dante presente sulla rete. Avvia una scansione mDNS / ARC in Discovery oppure aggiungi un nodo.'
               : `Nessun dispositivo trovato per “${query}”.`}
           </div>
         )}
