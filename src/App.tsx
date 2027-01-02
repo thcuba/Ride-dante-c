@@ -1,43 +1,19 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Moon, Plus, Sun, X } from 'lucide-react';
 import { TopBar } from './components/TopBar';
 import { GuideMenu } from './components/GuideMenu';
 import { UpdateButton } from './components/UpdateButton';
 import { RoutingMatrix } from './components/RoutingMatrix';
-import type { DeviceViewSubTab } from './components/DeviceViewModal';
-
-const ClockStatusView = lazy(() =>
-  import('./components/ClockStatusView').then((m) => ({ default: m.ClockStatusView }))
-);
-const DeviceInfoView = lazy(() =>
-  import('./components/DeviceInfoView').then((m) => ({ default: m.DeviceInfoView }))
-);
-const NetworkStatusView = lazy(() =>
-  import('./components/NetworkStatusView').then((m) => ({ default: m.NetworkStatusView }))
-);
-const SubnetDiscoveryView = lazy(() =>
-  import('./components/SubnetDiscoveryView').then((m) => ({ default: m.SubnetDiscoveryView }))
-);
-const EventsView = lazy(() =>
-  import('./components/EventsView').then((m) => ({ default: m.EventsView }))
-);
-const LinuxHostView = lazy(() =>
-  import('./components/LinuxHostView').then((m) => ({ default: m.LinuxHostView }))
-);
-const SystemHubView = lazy(() =>
-  import('./components/SystemHubView').then((m) => ({ default: m.SystemHubView }))
-);
-const DeviceViewModal = lazy(() =>
-  import('./components/DeviceViewModal').then((m) => ({ default: m.DeviceViewModal }))
-);
-const AddDeviceModal = lazy(() =>
-  import('./components/AddDeviceModal').then((m) => ({ default: m.AddDeviceModal }))
-);
-const VirtualSoundcardView = lazy(() =>
-  import('../packages/virtual-soundcard/src/VirtualSoundcardView').then((m) => ({
-    default: m.VirtualSoundcardView,
-  }))
-);
+import { ClockStatusView } from './components/ClockStatusView';
+import { DeviceInfoView } from './components/DeviceInfoView';
+import { NetworkStatusView } from './components/NetworkStatusView';
+import { SubnetDiscoveryView } from './components/SubnetDiscoveryView';
+import { EventsView } from './components/EventsView';
+import { LinuxHostView } from './components/LinuxHostView';
+import { SystemHubView } from './components/SystemHubView';
+import { DeviceViewModal, type DeviceViewSubTab } from './components/DeviceViewModal';
+import { AddDeviceModal } from './components/AddDeviceModal';
+import { VirtualSoundcardView } from '../packages/virtual-soundcard/src/VirtualSoundcardView';
 import type {
   AppTab,
   CrosspointSyncState,
@@ -1636,13 +1612,7 @@ export default function App() {
           />
         )}
 
-        <Suspense
-          fallback={
-            <div role="status" aria-live="polite" className="py-12 text-center text-[13px] text-slate-500 dark:text-slate-400">
-              Caricamento vista…
-            </div>
-          }
-        >
+        <>
           {activeTab === 'clock' && (
             <ClockStatusView
               devices={devices}
@@ -1752,40 +1722,36 @@ export default function App() {
               onNotify={showToast}
             />
           )}
-        </Suspense>
+        </>
       </main>
 
       {/* Device View Modal */}
       {activeDeviceView && deviceViewTarget && (
-        <Suspense fallback={null}>
-          <DeviceViewModal
-            device={activeDeviceView}
-            allDevices={devices}
-            clockState={clockStates[activeDeviceView.id]}
-            grandmasterMac={leaderDevice?.primaryNet.mac}
-            resolvedSubscriptions={resolvedSubscriptions}
-            initialSubTab={deviceViewTarget.subTab}
-            onClose={() => setDeviceViewTarget(null)}
-            onUpdateDevice={handleUpdateDevice}
-            onRenameDevice={handleRenameDevice}
-            onRenameTxChannel={handleRenameTxChannel}
-            onRenameRxChannel={handleRenameRxChannel}
-            onAssignSubscription={handleAssignSubscription}
-            onClearSubscription={handleClearSubscription}
-            onClearAllDeviceRx={handleClearAllDeviceRx}
-          />
-        </Suspense>
+        <DeviceViewModal
+          device={activeDeviceView}
+          allDevices={devices}
+          clockState={clockStates[activeDeviceView.id]}
+          grandmasterMac={leaderDevice?.primaryNet.mac}
+          resolvedSubscriptions={resolvedSubscriptions}
+          initialSubTab={deviceViewTarget.subTab}
+          onClose={() => setDeviceViewTarget(null)}
+          onUpdateDevice={handleUpdateDevice}
+          onRenameDevice={handleRenameDevice}
+          onRenameTxChannel={handleRenameTxChannel}
+          onRenameRxChannel={handleRenameRxChannel}
+          onAssignSubscription={handleAssignSubscription}
+          onClearSubscription={handleClearSubscription}
+          onClearAllDeviceRx={handleClearAllDeviceRx}
+        />
       )}
 
       {/* Add Device Modal */}
       {showAddDevice && (
-        <Suspense fallback={null}>
-          <AddDeviceModal
-            existingDevices={devices}
-            onClose={() => setShowAddDevice(false)}
-            onAdd={handleAddDevice}
-          />
-        </Suspense>
+        <AddDeviceModal
+          existingDevices={devices}
+          onClose={() => setShowAddDevice(false)}
+          onAdd={handleAddDevice}
+        />
       )}
 
       {/* Save Preset Modal */}

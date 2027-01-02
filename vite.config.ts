@@ -6,7 +6,14 @@ import { defineConfig } from 'vite';
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
   optimizeDeps: {
-    include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
+    include: [
+      'react',
+      'react-dom',
+      'react-dom/client',
+      'react/jsx-runtime',
+      'react/jsx-dev-runtime',
+      'lucide-react',
+    ],
   },
   resolve: {
     dedupe: ['react', 'react-dom'],
