@@ -52,7 +52,7 @@ npm run pack:archive
 
 ## In-App Updates (Update button)
 
-The console header includes an **Aggiorna** button that checks the latest GitHub Release of `thcuba/Ride-dante` and upgrades the installed soundcard in place:
+The console header includes an **Update** button that checks the latest GitHub Release of `thcuba/Ride-dante` and upgrades the installed soundcard in place:
 
 - **Linux:** installs `aes67-virtual-soundcard-<v>.tar.gz` over the installation directory (must be writable by the service user). With systemd the process exits with code `1` so the unit restarts (`Restart=on-failure`); manual runs spawn a new process and exit with code `0`.
 - **Windows:** launches `AES67VirtualSoundcard-Setup-<v>-x64.exe` silently (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS`) with UAC elevation, then restarts through `start-vsoundcard.vbs`.

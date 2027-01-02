@@ -1,74 +1,74 @@
-# Struttura del progetto
+# Project Structure
 
 ```text
-server.ts                              # Server Express, route Dante, socket UDP e middleware Vite
-Dockerfile                             # Immagine Node 22 con strumenti audio/rete userspace Linux
-docker-compose.yml                     # Avvio rapido con network_mode: host
-deploy/                                # Template systemd, PipeWire AES67 e ptp4l
-deploy/windows/                        # Script Inno Setup (.iss), launcher PowerShell e wrapper silenzioso
-.github/workflows/                     # CI, build Linux/Windows e release automatiche
+server.ts                              # Express server, Dante routes, UDP sockets, and Vite middleware
+Dockerfile                             # Node 22 image with Linux userspace audio/network tools
+docker-compose.yml                     # Quick start with network_mode: host
+deploy/                                # systemd, PipeWire AES67, and ptp4l templates
+deploy/windows/                        # Inno Setup script (.iss), PowerShell launcher, and silent wrapper
+.github/workflows/                     # CI, Linux/Windows builds, and automated releases
 scripts/
-  install-linux-deps.sh                # Installer dipendenze multi-distro Linux + script di build
-  build-windows-installer.ps1          # Packaging + compilazione Inno Setup per Windows
-docs/                                  # Documentazione estesa (indice in docs/README.md)
-cpp/                                   # Backend C++20 Activator (vedi cpp/README.md)
+  install-linux-deps.sh                # Multi-distro Linux dependency installer + build script
+  build-windows-installer.ps1          # Windows packaging + Inno Setup compilation
+docs/                                  # Extended documentation (index in docs/README.md)
+cpp/                                   # C++20 Activator backend (see cpp/README.md)
 drivers/
-  windows-dante-vsc/                   # Modulo esterno Windows sperimentale: DLL ASIO 2.3 + driver WDM/PortCls
-    include/asio_abi.h                 # ABI ASIO 2.3 clean-room (IASIO, struct, costanti)
-    src/core/                          # Codec PCM, FloatRing SPSC, helper RTP/AES67, codec nativo Dante (media, controllo, keepalive)
-    src/asio/                          # IASIO/IClassFactory, backend loopback, aes67 e dante, export .def
-    src/wdm/                           # Driver WDM derivato da SysVAD (MS-PL): adattatore, miniport WaveRT/Topologia, dante_transport.* (RTP/WSK), INF, licenza
-    tests/                             # test_core (core) e test_asio_host (host ASIO simulato)
+  windows-dante-vsc/                   # Experimental Windows external module: ASIO 2.3 DLL + WDM/PortCls driver
+    include/asio_abi.h                 # Clean-room ASIO 2.3 ABI (IASIO, structs, constants)
+    src/core/                          # PCM codec, SPSC FloatRing, RTP/AES67 helpers, native Dante codec (media, control, keepalive)
+    src/asio/                          # IASIO/IClassFactory, loopback/aes67/dante backends, .def exports
+    src/wdm/                           # WDM driver derived from SysVAD (MS-PL): adapter, WaveRT/Topology miniports, dante_transport.* (RTP/WSK), INF, license
+    tests/                             # test_core (core) and test_asio_host (simulated ASIO host)
     scripts/                           # build.ps1, install-asio.ps1, install-driver.ps1, uninstall.ps1
-    docs/ARCHITETTURA.md               # Dettagli tecnici verificati sul codice
+    docs/ARCHITETTURA.md               # Technical details verified against the code
 packages/
-  virtual-soundcard/                   # Pacchetto AES67 Virtual Soundcard autonomo (zero import esterni)
-    package.json                       # Manifest standalone e script (build, start, pack:archive)
-    vite.config.ts                     # Config Vite della console web standalone
+  virtual-soundcard/                   # Standalone AES67 Virtual Soundcard package (zero external imports)
+    package.json                       # Standalone manifest and scripts (build, start, pack:archive)
+    vite.config.ts                     # Vite config for the standalone web console
     scripts/
-      check-isolation.mjs              # Verifica che nessun import esca dal pacchetto
-      package-archive.sh               # Produce archivio standalone .tar.gz + .sha256
+      check-isolation.mjs              # Verifies that no import escapes the package
+      package-archive.sh               # Produces standalone .tar.gz + .sha256 archive
     src/
-      index.ts                         # Export pubblico del barrel backend/engine
-      routes.ts                        # Router Express riusabile (/api/vsoundcard)
-      service.ts                       # Engine Node.js AES67 RTP/SAP e bridge ARC/ConMon
-      standaloneServer.ts              # Server standalone che serve API e UI buildata (porta 3001)
-      StandaloneApp.tsx                # Shell studio indipendente a 3 zone con doppio tema
-      update.ts                        # Servizio di aggiornamento in-app autonomo per la scheda
-      UpdateButton.tsx                 # Pulsante Aggiorna che chiama /api/update/*
-      update.test.ts                   # Test unitari del servizio di update e helper
-      aes67Engine.ts                   # Codec RTP/SAP/SDP, metering PCM, jitter, generatori ASIO e config
-      VirtualSoundcardView.tsx         # Vista UI esportabile (supporta apiBaseUrl opzionale)
-      types.ts                         # Definizione interna HostNetworkInterface
-      internal/                        # Helper minimi duplicati di wire e platform
+      index.ts                         # Public backend/engine barrel export
+      routes.ts                        # Reusable Express router (/api/vsoundcard)
+      service.ts                       # Node.js AES67 RTP/SAP engine and ARC/ConMon bridge
+      standaloneServer.ts              # Standalone server serving API and built UI (port 3001)
+      StandaloneApp.tsx                # Independent 3-zone studio shell with dual theme
+      update.ts                        # Standalone in-app update service for the soundcard
+      UpdateButton.tsx                 # Update button calling /api/update/*
+      update.test.ts                   # Unit tests for the update service and helpers
+      aes67Engine.ts                   # RTP/SAP/SDP codec, PCM metering, jitter, ASIO and config generators
+      VirtualSoundcardView.tsx         # Exportable UI view (supports optional apiBaseUrl)
+      types.ts                         # Internal HostNetworkInterface definition
+      internal/                        # Minimal duplicated wire and platform helpers
 src/
-  App.tsx                              # Stato di rete, polling ConMon, dispatch ARC, toast e navigazione
-  types/dante.ts                       # Tipi condivisi
+  App.tsx                              # Network state, ConMon polling, ARC dispatch, toasts, and navigation
+  types/dante.ts                       # Shared types
   server/
-    platform.ts                        # Helper piattaforma host
-    update.ts                          # Servizio aggiornamento in-app (GitHub Releases, SHA-256, install/restart)
-    deviceRequestQueue.ts              # Scheduler per dispositivo (4 in volo / 64 pending, priorita)
-    systemRoutes.ts                    # Route di stato e feed WebSocket /ws/live
+    platform.ts                        # Host platform helpers
+    update.ts                          # In-app update service (GitHub Releases, SHA-256, install/restart)
+    deviceRequestQueue.ts              # Per-device scheduler (4 in-flight / 64 pending, priority)
+    systemRoutes.ts                    # Status routes and /ws/live WebSocket feed
   components/
-    TopBar.tsx                         # Barra di navigazione principale
-    UpdateButton.tsx                   # Pulsante Aggiorna che chiama /api/update/*
-    RoutingMatrix.tsx                  # Matrice crosspoint Tx/Rx
-    ClockStatusView.tsx                # Vista stato PTPv2 / BMCA
-    DeviceInfoView.tsx                 # Tabella dispositivi e azioni rapide
-    DeviceViewModal.tsx                # Configurazione dettagliata per dispositivo
-    NetworkStatusView.tsx              # Diagnostica rete, stato link ed errori
-    EventsView.tsx                     # Log eventi
-    LinuxHostView.tsx                  # Interfacce, Packet Inspector e preset XML
-    AddDeviceModal.tsx                 # Modale aggiunta manuale dispositivo
-    SystemHubView.tsx                  # Hub di stato con riepilogo telemetria e log eventi
+    TopBar.tsx                         # Main navigation bar
+    UpdateButton.tsx                   # Update button calling /api/update/*
+    RoutingMatrix.tsx                  # Tx/Rx crosspoint matrix
+    ClockStatusView.tsx                # PTPv2 / BMCA status view
+    DeviceInfoView.tsx                 # Device table and quick actions
+    DeviceViewModal.tsx                # Detailed per-device configuration
+    NetworkStatusView.tsx              # Network diagnostics, link state, and errors
+    EventsView.tsx                     # Event log
+    LinuxHostView.tsx                  # Interfaces, Packet Inspector, and XML presets
+    AddDeviceModal.tsx                 # Manual device addition modal
+    SystemHubView.tsx                  # Status hub with telemetry summary and event log
   utils/
-    danteWire.ts                       # Codec e validatori binari condivisi ARC/ConMon/mDNS
-    danteProtocol.ts                   # Wrapper Packet Inspector e logging
-    danteEngine.ts                     # Risoluzione routing, BMCA, banda, XML e comandi Linux
-    netaudioProtocol.ts                # Libreria pura: profili, capability, parser flussi e FlowInventory
-    netaudioProtocol.test.ts           # Test unitari della libreria netaudioProtocol
-    liveWsFeed.ts                      # Logica del feed live (telemetria vs eventi)
-    subnetScanner.ts                   # Scansione subnet
+    danteWire.ts                       # Shared binary codecs and validators for ARC/ConMon/mDNS
+    danteProtocol.ts                   # Packet Inspector wrapper and logging
+    danteEngine.ts                     # Routing resolution, BMCA, bandwidth, XML, and Linux commands
+    netaudioProtocol.ts                # Pure library: profiles, capabilities, flow parsers, and FlowInventory
+    netaudioProtocol.test.ts           # Unit tests for the netaudioProtocol library
+    liveWsFeed.ts                      # Live feed logic (telemetry vs. events)
+    subnetScanner.ts                   # Subnet scanning
 ```
 
-Alcuni file potrebbero essere stati aggiunti o rinominati dopo la scrittura di questa mappa: la fonte di verita resta il repository.
+Some files may have been added or renamed since this map was written: the repository itself remains the source of truth.

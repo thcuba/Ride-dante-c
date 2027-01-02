@@ -1,42 +1,42 @@
-# Installazione, avvio e build
+# Installation, Startup, and Build
 
-## Requisiti
+## Requirements
 
-- **Node.js** `>= 22.18.0` (esecuzione nativa di TypeScript cancellabile in produzione)
-- **Linux** raccomandato per i socket multicast di LAN (`mDNS`/`DNS-SD` UDP 5353, anche senza Avahi), `ptp4l` e l'integrazione PipeWire/ALSA
-- **Backend C++20 (opzionale):** Linux x86_64 con `gcc`/`g++`, `make`, `cmake`, `ninja-build`, `perl` per i 10 moduli pinned (compilati da sorgente con `make -C cpp deps`)
-- Porta HTTP locale: `3000` (configurabile con la variabile d'ambiente `PORT`)
+- **Node.js** `>= 22.18.0` (native execution of erasable TypeScript in production)
+- **Linux** recommended for LAN multicast sockets (`mDNS`/`DNS-SD` UDP 5353, even without Avahi), `ptp4l`, and PipeWire/ALSA integration
+- **C++20 backend (optional):** Linux x86_64 with `gcc`/`g++`, `make`, `cmake`, `ninja-build`, `perl` for the 10 pinned modules (compiled from source with `make -C cpp deps`)
+- Local HTTP port: `3000` (configurable via the `PORT` environment variable)
 
-## Avvio rapido e build
+## Quick Start and Build
 
 ```bash
-# Installa le dipendenze
+# Install dependencies
 npm install
 
-# Avvia in sviluppo (Express + middleware Vite su http://localhost:3000)
+# Start in development mode (Express + Vite middleware on http://localhost:3000)
 npm run dev
 
-# Controllo TypeScript
+# TypeScript check
 npm run lint
 
-# Build del frontend per produzione e avvio del server
+# Build the frontend for production and start the server
 npm run build
 npm run start
 
-# Opzionale: avvia il modulo indipendente Virtual Soundcard su http://localhost:3001
+# Optional: start the standalone Virtual Soundcard module on http://localhost:3001
 npm run build:vsoundcard
 npm run start:vsoundcard
 ```
 
-## Installazione automatica su Linux (dipendenze esterne)
+## Automated Linux Setup (External Dependencies)
 
-`scripts/install-linux-deps.sh` supporta **Debian/Ubuntu/Mint/Pop!_OS** (`apt`), **Fedora/RHEL/Rocky/Alma** (`dnf`) e **Arch/Manjaro/EndeavourOS** (`pacman`). Installa i pacchetti di sistema (`linuxptp`, `pipewire`, `wireplumber`, `alsa-utils`, `iproute2`; nessun pacchetto Avahi richiesto), configura `/etc/linuxptp/aes67.cfg`, verifica Node.js `>= 22` ed esegue `npm install && npm run build`.
+`scripts/install-linux-deps.sh` supports **Debian/Ubuntu/Mint/Pop!_OS** (`apt`), **Fedora/RHEL/Rocky/Alma** (`dnf`), and **Arch/Manjaro/EndeavourOS** (`pacman`). It installs system packages (`linuxptp`, `pipewire`, `wireplumber`, `alsa-utils`, `iproute2`; no Avahi package required), configures `/etc/linuxptp/aes67.cfg`, verifies Node.js `>= 22`, and runs `npm install && npm run build`.
 
 ```bash
-# Dry run senza modifiche al sistema
+# Dry run without modifying the system
 bash scripts/install-linux-deps.sh --dry-run
 
-# Setup completo con profilo AES67 PipeWire, regole UFW e servizio systemd
+# Full setup with PipeWire AES67 profile, UFW rules, and systemd service
 bash scripts/install-linux-deps.sh \
   --iface eth0 \
   --with-pipewire-config \
@@ -44,39 +44,39 @@ bash scripts/install-linux-deps.sh \
   --with-systemd
 ```
 
-Opzioni aggiuntive:
+Additional options:
 
-- `--ptp-domain <0-127>` per impostare il dominio PTPv2 in `/etc/linuxptp/aes67.cfg`
-- `--port <1024-65535>` per cambiare la porta HTTP locale (default `3000`)
-- `--with-ravenna-alsa` per installare anche le dipendenze di build e gli header del kernel per `MergingTechnologies/ravenna-alsa-lkm` (compilazione e caricamento del modulo `.ko` restano un passaggio manuale da `root`)
-- `--skip-npm` per installare solo i pacchetti di sistema
+- `--ptp-domain <0-127>` to set the PTPv2 domain in `/etc/linuxptp/aes67.cfg`
+- `--port <1024-65535>` to change the local HTTP port (default `3000`)
+- `--with-ravenna-alsa` to also install build dependencies and kernel headers for `MergingTechnologies/ravenna-alsa-lkm` (compiling and loading the `.ko` module remains a manual `root` step)
+- `--skip-npm` to install only system packages
 
-## Esecuzione con Docker (LAN Linux)
+## Running with Docker (Linux LAN)
 
-Il `Dockerfile` gira come utente non privilegiato `node` e installa solo `ca-certificates` (nessun `avahi-daemon`/`avahi-utils`: l'mDNS usa raw UDP 5353 nel server Node, mentre il controller C++ incorpora mDNSResponder 379.27.1). Il file `docker-compose.yml` usa `network_mode: host` cosi AES67 multicast, mDNS e ARC funzionano sulla rete locale:
+The `Dockerfile` runs as the unprivileged `node` user and installs only `ca-certificates` (no `avahi-daemon`/`avahi-utils`: mDNS uses raw UDP 5353 in the Node server, while the C++ controller embeds mDNSResponder 379.27.1). `docker-compose.yml` uses `network_mode: host` so AES67 multicast, mDNS, and ARC work on the local network:
 
 ```bash
 docker compose up --build -d
 ```
 
-> Nota: `ptp4l`, PipeWire, WirePlumber, ALSA (`snd-aloop`), `ravenna-alsa-lkm` e `iproute2` vanno eseguiti direttamente sull'host Linux, non nel container non privilegiato. Non serve montare socket D-Bus/Avahi: il server Node interroga direttamente `224.0.0.251:5353` con mDNS multicast raw e il controller C++ esegue in-process il core mDNSResponder incorporato.
+> Note: `ptp4l`, PipeWire, WirePlumber, ALSA (`snd-aloop`), `ravenna-alsa-lkm`, and `iproute2` must run directly on the Linux host, not inside the unprivileged container. No D-Bus/Avahi socket mount is needed: the Node server queries `224.0.0.251:5353` directly using raw multicast mDNS, and the C++ controller runs the embedded mDNSResponder core in-process.
 
-## Installer grafico Windows (`.exe` con Inno Setup 6)
+## Windows Graphical Installer (`.exe` with Inno Setup 6)
 
-E disponibile un pacchetto completo per **Windows 10/11**, limitato al server locale e ai protocolli UDP nativi (ARC, ConMon, mDNS raw, AES67 RTP, SAP/SDP), senza driver kernel ne modifiche alla configurazione Linux:
+A complete package is available for **Windows 10/11**, limited to the local server and native UDP protocols (ARC, ConMon, raw mDNS, AES67 RTP, SAP/SDP), with no kernel drivers and no changes to Linux configuration:
 
-- **Procedura guidata grafica (`deploy/windows/dante-control.iss`):** installa l'applicazione compilata insieme a un runtime **Node.js 22** portabile verificato via SHA-256, crea collegamenti Desktop/Start Menu con launcher silenzioso (`launcher.ps1` + `start-dante-control.vbs`), offre l'avvio automatico opzionale e configura regole **Windows Firewall** reversibili per la LAN privata (`UDP 4440, 8700, 5353, 9875, 5004-5020` e `TCP 3000` su `LocalSubnet`).
-- **Preset utente:** su Windows i preset sono salvati in `%LOCALAPPDATA%\DanteControlLinux` per evitare problemi di permessi in `Program Files` e possono essere mantenuti o rimossi in disinstallazione.
+- **Graphical wizard (`deploy/windows/dante-control.iss`):** installs the built application together with a portable **Node.js 22** runtime verified via SHA-256, creates Desktop/Start Menu shortcuts with a silent launcher (`launcher.ps1` + `start-dante-control.vbs`), offers optional autostart, and configures reversible **Windows Firewall** rules for the private LAN (`UDP 4440, 8700, 5353, 9875, 5004-5020` and `TCP 3000` on `LocalSubnet`).
+- **User presets:** on Windows, presets are saved in `%LOCALAPPDATA%\DanteControlLinux` to avoid permission issues under `Program Files` and can be kept or removed on uninstall.
 
-### Build locale su Windows
+### Local Build on Windows
 
-Requisiti: **PowerShell 7+** (o Windows PowerShell), **Node.js >= 22** e **Inno Setup 6** (`ISCC.exe`).
+Requirements: **PowerShell 7+** (or Windows PowerShell), **Node.js >= 22**, and **Inno Setup 6** (`ISCC.exe`).
 
 ```powershell
-# Build del frontend, bundle di Node.js 22 portabile (verificato via SHA-256) e generazione dell'installer .exe
+# Build frontend, bundle portable Node.js 22 (SHA-256 verified), and generate the .exe installer
 pwsh -File scripts/build-windows-installer.ps1 -Version 1.0.0
 
-# Opzionale: riusa un node.exe locale e/o applica firma Authenticode
+# Optional: reuse a local node.exe and/or apply an Authenticode signature
 pwsh -File scripts/build-windows-installer.ps1 `
   -Version 1.0.0 `
   -NodeExePath "C:\Program Files\nodejs\node.exe" `
@@ -84,10 +84,10 @@ pwsh -File scripts/build-windows-installer.ps1 `
   -SignCertPassword "<password>"
 ```
 
-L'eseguibile finale viene scritto in `build-win/out/DanteControlLinux-Setup-<version>-x64.exe`.
+The final executable is written to `build-win/out/DanteControlLinux-Setup-<version>-x64.exe`.
 
-> Nota SmartScreen: se l'installer `.exe` non e firmato con un certificato Authenticode, Windows Defender SmartScreen puo mostrare un avviso al primo avvio.
+> SmartScreen note: if the `.exe` installer is not signed with an Authenticode certificate, Windows Defender SmartScreen may display a warning on first launch.
 
-## Build automatiche su GitHub Actions
+## Automated Builds on GitHub Actions
 
-L'elenco completo dei workflow (CI, build Linux/Windows, release, E2E, validazione workflow, Dependabot) e i relativi trigger e output sono descritti in [CI_WORKFLOWS.md](CI_WORKFLOWS.md).
+The full list of workflows (CI, Linux/Windows builds, releases, E2E, workflow validation, Dependabot) along with their triggers and outputs is described in [CI_WORKFLOWS.md](CI_WORKFLOWS.md).

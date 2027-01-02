@@ -120,3 +120,11 @@
   );
 }
 
+/* Hide scrollbars on horizontal nav rail while keeping touch/wheel scrolling */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

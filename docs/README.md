@@ -1,31 +1,31 @@
-# Documentazione di Dante Control Linux
+# Dante Control Linux Documentation
 
-Questa cartella raccoglie tutta la documentazione estesa del progetto. Il [README principale](../README.md) resta volutamente snello: panoramica, avvio rapido e indice.
+This folder gathers all extended project documentation. The main [README](../README.md) stays intentionally concise: overview, quick start, and index.
 
-## Indice dei documenti
+## Document Index
 
-| Documento | Contenuto |
+| Document | Contents |
 | --- | --- |
-| [PROTOCOL_LAYOUTS.md](PROTOCOL_LAYOUTS.md) | Layout ARC/ConMon, profili di protocollo, fallback, dialetto nativo Audinate, parser implementati e affidabilita del controller |
-| [INSTALLATION.md](INSTALLATION.md) | Requisiti, avvio e build, installazione automatica Linux, Docker, installer Windows e workflow GitHub Actions |
-| [CI_WORKFLOWS.md](CI_WORKFLOWS.md) | Dettaglio dei workflow di CI, build e release e di Dependabot |
-| [UPDATES.md](UPDATES.md) | Aggiornamento in-app (pulsante **Aggiorna**), verifica SHA-256, installazione e log |
-| [API.md](API.md) | API HTTP del backend (`server.ts`) e riferimenti all'API della scheda virtuale |
-| [SECURITY.md](SECURITY.md) | Modello di validazione, allowlist opcode ARC, destinazioni di rete ammesse, esecuzione comandi |
-| [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) | Mappa del repository file per file |
-| [VIRTUAL_SOUNDCARD.md](VIRTUAL_SOUNDCARD.md) | Scheda virtuale AES67 standalone: RTP, SAP/SDP, bridge ARC/ConMon, integrazione Linux |
-| [CPP_BACKEND.md](CPP_BACKEND.md) | Backend C++20 Activator, 10 moduli nativi pinned, comandi di build |
-| [CREDITS.md](CREDITS.md) | Crediti e provenienza delle idee esterne, licenze, limiti dichiarati e idee non ancora portate |
+| [PROTOCOL_LAYOUTS.md](PROTOCOL_LAYOUTS.md) | ARC/ConMon layouts, protocol profiles, fallbacks, native Audinate dialect, implemented parsers, and controller reliability |
+| [INSTALLATION.md](INSTALLATION.md) | Requirements, startup and build, automated Linux setup, Docker, Windows installer, and GitHub Actions workflows |
+| [CI_WORKFLOWS.md](CI_WORKFLOWS.md) | Details for CI, build, release, and Dependabot workflows |
+| [UPDATES.md](UPDATES.md) | In-app updates (**Update** button), SHA-256 verification, installation, and logs |
+| [API.md](API.md) | Backend HTTP API (`server.ts`) and virtual soundcard API references |
+| [SECURITY.md](SECURITY.md) | Validation model, ARC opcode allowlist, allowed network destinations, and command execution |
+| [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) | File-by-file repository map |
+| [VIRTUAL_SOUNDCARD.md](VIRTUAL_SOUNDCARD.md) | Standalone AES67 virtual soundcard: RTP, SAP/SDP, ARC/ConMon bridge, Linux integration |
+| [CPP_BACKEND.md](CPP_BACKEND.md) | C++20 Activator backend, 10 pinned native modules, build commands |
+| [CREDITS.md](CREDITS.md) | Credits and provenance of external ideas, licenses, declared limits, and unported ideas |
 
-## Documentazione di modulo
+## Module Documentation
 
-Oltre a questa cartella, i moduli mantengono la propria documentazione dedicata:
+In addition to this folder, individual modules maintain their own dedicated documentation:
 
-- Backend C++20: [`cpp/README.md`](../cpp/README.md) e [`cpp/THIRD_PARTY_NOTICES.md`](../cpp/THIRD_PARTY_NOTICES.md)
-- Scheda virtuale AES67: [`packages/virtual-soundcard/README.md`](../packages/virtual-soundcard/README.md)
-- Modulo esterno Windows ASIO 2.3 + WDM/PortCls (sperimentale): [`drivers/windows-dante-vsc/README.md`](../drivers/windows-dante-vsc/README.md) e [`ARCHITETTURA.md`](../drivers/windows-dante-vsc/docs/ARCHITETTURA.md)
+- C++20 backend: [`cpp/README.md`](../cpp/README.md) and [`cpp/THIRD_PARTY_NOTICES.md`](../cpp/THIRD_PARTY_NOTICES.md)
+- AES67 Virtual Soundcard: [`packages/virtual-soundcard/README.md`](../packages/virtual-soundcard/README.md)
+- External Windows ASIO 2.3 + WDM/PortCls module (experimental): [`drivers/windows-dante-vsc/README.md`](../drivers/windows-dante-vsc/README.md) and [`ARCHITETTURA.md`](../drivers/windows-dante-vsc/docs/ARCHITETTURA.md)
 
-## Nota sugli argomenti
+## Notes on Topics
 
-- Le idee e gli aspetti tecnici derivati da [NetAudio](CREDITS.md) sono descritti in [CREDITS.md](CREDITS.md) e [PROTOCOL_LAYOUTS.md](PROTOCOL_LAYOUTS.md).
-- Il modulo `src/utils/netaudioProtocol.ts` e una libreria pura di decodifica/validazione/pianificazione: **non invia comandi nativi all'hardware** e non sostituisce il dialetto di loopback locale tra controller e scheda virtuale.
+- Ideas and technical details derived from [NetAudio](CREDITS.md) are documented in [CREDITS.md](CREDITS.md) and [PROTOCOL_LAYOUTS.md](PROTOCOL_LAYOUTS.md).
+- The `src/utils/netaudioProtocol.ts` module is a pure decoding/validation/planning library: **it does not send native commands to hardware** and does not replace the local loopback dialect between the controller and the virtual soundcard.

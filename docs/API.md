@@ -1,42 +1,42 @@
-# API del backend
+# Backend API
 
-Le API HTTP principali sono servite da `server.ts` (porta `3000`, configurabile via `PORT`).
+The main HTTP API is served by `server.ts` (port `3000`, configurable via `PORT`).
 
-## Endpoint
+## Endpoints
 
-| Metodo | Endpoint | Descrizione |
+| Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Stato del server locale |
-| `GET` | `/api/network/interfaces` | Elenco delle interfacce IPv4 dell'host |
-| `POST` | `/api/network/scan` | Diagnostica e scansione dell'host Linux |
-| `GET` / `POST` / `DELETE` | `/api/presets` / `/api/presets/:id` | Persistenza locale dei preset XML |
-| `POST` | `/api/dante/discover` | Discovery mDNS (legacy `avahi-browse` quando disponibile + raw `UDP 5353` nel server Node; DNS-SD con mDNSResponder incorporato nel controller C++) e sync dei nodi |
-| `POST` | `/api/dante/probe` | Probe ARC diretto `GET_DEVICE_NAME` (`UDP 4440`) |
-| `POST` | `/api/dante/mdns-browse` | Query PTR raw per `_netaudio-arc._udp.local` |
-| `POST` | `/api/dante/sync-device` | Sync completo di un singolo IP (ARC + ConMon) |
-| `POST` | `/api/dante/telemetry` | Polling telemetria ConMon (`UDP 8700`) |
-| `POST` | `/api/dante/arc-send` | Invio di comandi ARC binari validati tramite allowlist |
-| `GET` | `/api/update/check` | Confronto tra versione installata e ultima GitHub Release (`?force=1` bypassa la cache) |
-| `GET` | `/api/update/status` | Fase corrente dell'aggiornamento, progresso e ultimo errore |
-| `POST` | `/api/update/install` | Download, verifica SHA-256 e installazione dell'ultima release (solo loopback) |
+| `GET` | `/api/health` | Local server health status |
+| `GET` | `/api/network/interfaces` | List of host IPv4 network interfaces |
+| `POST` | `/api/network/scan` | Linux host diagnostics and scanning |
+| `GET` / `POST` / `DELETE` | `/api/presets` / `/api/presets/:id` | Local XML preset persistence |
+| `POST` | `/api/dante/discover` | mDNS discovery (legacy `avahi-browse` when available + raw `UDP 5353` in the Node server; DNS-SD via embedded mDNSResponder in the C++ controller) and node sync |
+| `POST` | `/api/dante/probe` | Direct ARC `GET_DEVICE_NAME` probe (`UDP 4440`) |
+| `POST` | `/api/dante/mdns-browse` | Raw PTR query for `_netaudio-arc._udp.local` |
+| `POST` | `/api/dante/sync-device` | Full sync of a single IP (ARC + ConMon) |
+| `POST` | `/api/dante/telemetry` | ConMon telemetry polling (`UDP 8700`) |
+| `POST` | `/api/dante/arc-send` | Send binary ARC commands validated against the allowlist |
+| `GET` | `/api/update/check` | Compare installed version against the latest GitHub Release (`?force=1` bypasses cache) |
+| `GET` | `/api/update/status` | Current update phase, progress, and last error |
+| `POST` | `/api/update/install` | Download, SHA-256 verify, and install the latest release (loopback only) |
 
-Le regole di validazione su opcode e destinazioni di rete sono descritte in [SECURITY.md](SECURITY.md); il flusso di aggiornamento è in [UPDATES.md](UPDATES.md).
+Validation rules for opcodes and network destinations are documented in [SECURITY.md](SECURITY.md); the update flow is in [UPDATES.md](UPDATES.md).
 
-## WebSocket live
+## Live WebSocket
 
-Il feed `/ws/live` (in `src/server/systemRoutes.ts`, logica in `src/utils/liveWsFeed.ts`) espone aggiornamenti di stato in tempo reale:
+The `/ws/live` feed (in `src/server/systemRoutes.ts`, logic in `src/utils/liveWsFeed.ts`) exposes real-time status updates:
 
-- heartbeat con ping WebSocket ai client silenziosi da `15 s`, chiusura di quelli senza traffico da `45 s`, pulizia dei socket non scrivibili;
-- guardia anti-sovrapposizione sul polling telemetria;
-- separazione tra frame `telemetry` (aggiornano lo stato sintetico) ed eventi significativi (log con massimo `32` voci), con fallback HTTP e riconnessione.
+- heartbeat sending WebSocket pings to clients silent for `15 s`, closing clients with no traffic for `45 s`, and cleaning up unwritable sockets;
+- overlap guard on telemetry polling;
+- separation between `telemetry` frames (updating summary state) and significant events (log capped at `32` entries), with HTTP fallback and reconnection.
 
-## API della Virtual Soundcard
+## Virtual Soundcard API
 
-L'API HTTP della Virtual Soundcard (`/api/vsoundcard/*`) e servita esclusivamente dal modulo standalone `packages/virtual-soundcard/src/standaloneServer.ts` (porta predefinita `3001`). Vedi [`packages/virtual-soundcard/README.md`](../packages/virtual-soundcard/README.md) e [VIRTUAL_SOUNDCARD.md](VIRTUAL_SOUNDCARD.md).
+The Virtual Soundcard HTTP API (`/api/vsoundcard/*`) is served exclusively by the standalone module `packages/virtual-soundcard/src/standaloneServer.ts` (default port `3001`). See [`packages/virtual-soundcard/README.md`](../packages/virtual-soundcard/README.md) and [VIRTUAL_SOUNDCARD.md](VIRTUAL_SOUNDCARD.md).
 
-## Discovery locale della Virtual Soundcard
+## Local Virtual Soundcard Discovery
 
-- `POST /api/dante/local-soundcard`: interroga l'HTTP locale della scheda virtuale (`VSOUNDCARD_URL`, default `http://127.0.0.1:3001`), ne espone stato, `arcBridgeActive`, canali ARC e preferenze clock come dispositivo `local-vsoundcard`.
-- `POST /api/dante/discover`: include il risultato locale (`discoveredVia: "local-http"`) insieme a mDNS/Avahi e ai dispositivi configurati. Le istanze della Virtual Soundcard su altri host della LAN vengono rilevate via mDNS (`discoveredVia: "mdns-raw"`) tramite il responder DNS-SD incorporato nel package `packages/virtual-soundcard` (`UDP 5353`, servizio `_netaudio-arc._udp.local`).
-- `GET /api/vsoundcard/status` (server standalone della scheda, default `http://127.0.0.1:3001`): tra i campi di stato espone `mdnsListening` (responder mDNS attivo) e `mdnsInstanceName` (es. `Linux-AES67-VSC._netaudio-arc._udp.local`, `null` se non attivo).
-- `POST /api/dante/arc-send` con `type: "set_clock_config"`: `preferredLeader` e `syncToExternal` booleani, `domain` intero 0-127 (default 0), `priority1` intero 0-255 (default 128). Valori non validi o fuori range restituiscono HTTP `400` senza inviare frame.
+- `POST /api/dante/local-soundcard`: queries the virtual soundcard's local HTTP endpoint (`VSOUNDCARD_URL`, default `http://127.0.0.1:3001`) and exposes its status, `arcBridgeActive`, ARC channels, and clock preferences as the `local-vsoundcard` device.
+- `POST /api/dante/discover`: includes the local result (`discoveredVia: "local-http"`) alongside mDNS/Avahi and configured devices. Virtual Soundcard instances on other LAN hosts are discovered via mDNS (`discoveredVia: "mdns-raw"`) through the DNS-SD responder embedded in `packages/virtual-soundcard` (`UDP 5353`, service `_netaudio-arc._udp.local`).
+- `GET /api/vsoundcard/status` (standalone soundcard server, default `http://127.0.0.1:3001`): among status fields it exposes `mdnsListening` (mDNS responder active) and `mdnsInstanceName` (e.g., `Linux-AES67-VSC._netaudio-arc._udp.local`, `null` if inactive).
+- `POST /api/dante/arc-send` with `type: "set_clock_config"`: boolean `preferredLeader` and `syncToExternal`, integer `domain` 0-127 (default 0), integer `priority1` 0-255 (default 128). Invalid or out-of-range values return HTTP `400` without sending a frame.
